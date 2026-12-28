@@ -7,7 +7,6 @@ import { type CardPatch, COLUMNS, type ColumnId, type Fields, type Option, type 
 import { timeAgo } from "../shared/time";
 import { Button, IconButton, inputStyle, LabelPill, RepoTag, ScheduleBadge, TaskProgress, type Theme } from "./controls";
 import { IssueBody } from "./issue-body";
-import type { AgentGoal } from "./start-agent-modal";
 import { type BoardCard, repoName } from "./use-boards";
 import { useEscape } from "./web";
 
@@ -48,7 +47,7 @@ export function CardDetail({
   // `onSaved` runs once GitHub has the change.
   onUpdate(patch: CardPatch, onSaved?: () => void): void;
   onOpenLabels(button: View | null): void;
-  onStartAgent(goal: AgentGoal): void;
+  onStartAgent(): void;
   onArchive(): void;
 }) {
   const toast = useToast();
@@ -141,8 +140,7 @@ export function CardDetail({
       {/* Hidden while editing: these leave the issue, and the draft with it. */}
       {!draft ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-          {!done ? <Button theme={theme} label="Start agent" icon="Play" primary onPress={() => onStartAgent("build")} /> : null}
-          {!done ? <Button theme={theme} label="Discuss" icon="MessageCircle" onPress={() => onStartAgent("discuss")} /> : null}
+          {!done ? <Button theme={theme} label="Start agent" icon="Play" primary onPress={onStartAgent} /> : null}
           {!done ? <Button theme={theme} label="Close issue" icon="CircleCheck" onPress={() => onMove("done")} /> : null}
           <Button theme={theme} label="Archive" icon="Archive" onPress={onArchive} />
         </View>
