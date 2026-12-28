@@ -80,7 +80,7 @@ export async function runDueSchedules() {
       if (!due) return;
       try {
         await startAgent(paseo, { ...due, config: due.config as AgentConfig });
-        await moveCard({ repo: due.repo, number: due.number, column: "in-progress" }).catch(() => {});
+        await moveCard({ repo: due.repo, number: due.number, column: "in-progress", boardId: due.boardId ?? null }).catch(() => {});
       } catch (error) {
         const failed = { ...due, error: error instanceof Error ? error.message : String(error) };
         await locked(async (list) => ({ list: [...list, failed], result: null }));

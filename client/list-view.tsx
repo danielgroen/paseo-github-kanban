@@ -2,7 +2,19 @@ import { ScrollView } from "@getpaseo/plugin/client/react-native";
 import { Pressable, Text, View } from "react-native";
 import { COLUMNS, type ColumnId, type Schedule } from "../shared/board";
 import { timeAgo } from "../shared/time";
-import { ColumnHeading, IconButton, LabelPill, RepoTag, ScheduleBadge, TextAction, type Theme } from "./controls";
+import {
+  ColumnHeading,
+  IconButton,
+  LabelPill,
+  LANE_COLOR,
+  PriorityTag,
+  RepoTag,
+  ScheduleBadge,
+  TaskProgress,
+  TextAction,
+  type Theme,
+  TypeTag,
+} from "./controls";
 import { type BoardCard, cardRef, repoName } from "./use-boards";
 
 // Every card on one scrolling page, grouped by column in board order.
@@ -11,6 +23,7 @@ export function ListView({
   compact,
   byColumn,
   schedules,
+  openKey,
   onOpen,
   onStartAgent,
   onArchive,
@@ -20,6 +33,7 @@ export function ListView({
   compact: boolean;
   byColumn: Map<ColumnId, BoardCard[]>;
   schedules: Map<string, Schedule>;
+  openKey: string | null;
   onOpen(key: string): void;
   onStartAgent(key: string): void;
   onArchive(key: string): void;
@@ -46,7 +60,7 @@ export function ListView({
               }
             />
             {cards.length === 0 ? (
-              <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13 }}>No cards</Text>
+              <View style={{ height: 40, borderRadius: 10, backgroundColor: LANE_COLOR }} />
             ) : (
               <View
                 style={{
@@ -65,6 +79,7 @@ export function ListView({
                     compact={compact}
                     schedule={schedules.get(card.key)}
                     first={index === 0}
+                    open={card.key === openKey}
                     onPress={() => onOpen(card.key)}
                     onStartAgent={() => onStartAgent(card.key)}
                     onArchive={() => onArchive(card.key)}
@@ -85,6 +100,7 @@ function ListRow({
   compact,
   schedule,
   first,
+  open,
   onPress,
   onStartAgent,
   onArchive,
@@ -94,6 +110,7 @@ function ListRow({
   compact: boolean;
   schedule?: Schedule;
   first: boolean;
+  open: boolean;
   onPress(): void;
   onStartAgent(): void;
   onArchive(): void;
@@ -114,7 +131,7 @@ function ListRow({
         paddingVertical: 10,
         borderTopWidth: first ? 0 : 1,
         borderTopColor: theme.colors.border,
-        backgroundColor: pressed ? theme.colors.surface2 : "transparent",
+        backgroundColor: pressed || open ? theme.colors.surface2 : "transparent",
       })}
     >
       {/* Wide rows tag the repo after the title; compact ones keep it in the reference. */}
@@ -127,7 +144,10 @@ function ListRow({
       >
         {card.title}
       </Text>
-      {/* Repo, labels and assignees need the width; compact rows keep reference, title and age. */}
+      {/* Repo, labels and assignees need the width; compact rows keep reference, title, priority and age. */}
+      {card.priority ? <PriorityTag theme={theme} priority={card.priority} /> : null}
+      {!compact && card.type ? <TypeTag theme={theme} type={card.type} /> : null}
+      {!compact ? <TaskProgress theme={theme} body={card.body} /> : null}
       {!compact ? <RepoTag theme={theme} name={repoName(card)} /> : null}
       {!compact
         ? card.labels
