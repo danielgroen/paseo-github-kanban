@@ -52,12 +52,12 @@ export function CardDetail({
   const [width, setWidth] = useState(0);
   const labelsRef = useRef<View>(null);
   const wide = width >= TWO_COLUMNS;
-  const padding = compact ? 16 : 24;
+  const padding = compact ? 16 : 32;
   const done = card.column === "done";
   const text = { color: theme.colors.foreground, fontSize: 13 };
 
   const title = (
-    <Text style={{ color: theme.colors.foreground, fontSize: compact ? 19 : 22, fontWeight: "600", lineHeight: compact ? 26 : 30 }} selectable>
+    <Text style={{ color: theme.colors.foreground, fontSize: compact ? 21 : 25, fontWeight: "700", lineHeight: compact ? 28 : 33 }} selectable>
       {card.title}
     </Text>
   );
@@ -139,7 +139,7 @@ export function CardDetail({
         onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
         style={{
           width: "100%",
-          maxWidth: 1280,
+          maxWidth: 1120,
           height: "100%",
           overflow: "hidden",
           borderRadius: compact ? 0 : 14,
@@ -168,7 +168,7 @@ export function CardDetail({
         </View>
         {wide ? (
           <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
-            <ScrollView key={card.key} style={{ flex: 1 }} contentContainerStyle={{ gap: 16, padding }}>
+            <ScrollView key={card.key} style={{ flex: 1 }} contentContainerStyle={{ gap: 20, padding, paddingBottom: 48 }}>
               {title}
               {body}
             </ScrollView>
@@ -180,7 +180,7 @@ export function CardDetail({
             </ScrollView>
           </View>
         ) : (
-          <ScrollView key={card.key} style={{ flex: 1 }} contentContainerStyle={{ gap: 16, padding }}>
+          <ScrollView key={card.key} style={{ flex: 1 }} contentContainerStyle={{ gap: 16, padding, paddingBottom: 48 }}>
             {title}
             {details}
             <View style={{ height: 1, backgroundColor: theme.colors.border }} />

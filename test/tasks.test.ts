@@ -24,3 +24,12 @@ test("setTask refuses when the item moved or changed", () => {
   assert.equal(setTask("- [ ] other", 0, "one", true), null);
   assert.equal(setTask("- [ ] one", 5, "one", true), null);
 });
+
+test("splitBody takes headings apart and hides HTML comments without shifting lines", () => {
+  assert.deepEqual(splitBody("<!-- # hidden\n- [ ] hidden -->\n## Plan\r\ntext\n- [ ] one"), [
+    { kind: "heading", level: 2, text: "## Plan" },
+    { kind: "text", text: "text" },
+    { kind: "task", line: 4, indent: 0, checked: false, text: "one" },
+  ]);
+  assert.equal(splitBody("```\n# not a heading\n```").length, 1);
+});

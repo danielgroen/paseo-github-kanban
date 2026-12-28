@@ -2,8 +2,19 @@ import { Icon } from "@getpaseo/plugin/client/react-native";
 import { Markdown } from "@getpaseo/plugin/client/ui";
 import { useMemo } from "react";
 import { Pressable, Text, View } from "react-native";
-import { splitBody } from "../shared/tasks";
+import { type BodyPart, splitBody } from "../shared/tasks";
 import type { Theme } from "./controls";
+
+// Paseo's Markdown puts the same gap around every block and none at the ends,
+// so the space between the parts is set here: wide above a heading, tight below
+// it, to show which text belongs to it.
+function spaceBefore(part: BodyPart, previous: BodyPart | undefined): number {
+  if (!previous) return 0;
+  if (part.kind === "heading") return previous.kind === "heading" ? 12 : part.level <= 2 ? 32 : 24;
+  if (previous.kind === "heading") return 8;
+  if (part.kind === "task" && previous.kind === "task") return 8;
+  return 16;
+}
 
 // An issue description in Paseo's own Markdown, with task lists you can tick.
 export function IssueBody({
@@ -18,17 +29,32 @@ export function IssueBody({
   onToggle(task: { line: number; text: string; checked: boolean }): void;
 }) {
   const parts = useMemo(() => splitBody(body), [body]);
-  if (!body.trim()) return <Text style={{ color: theme.colors.foregroundMuted, fontSize: 14 }}>No description.</Text>;
+  // "[name]: https://…" lines work for the whole body, so every part needs them.
+  const links = useMemo(() => (body.match(/^ {0,3}\[[^\]^]+\]:\s+\S.*$/gm) ?? []).join("\n"), [body]);
+  const markdown = (text: string) => <Markdown>{links ? `${text}\n\n${links}` : text}</Markdown>;
+
+  if (parts.length === 0) return <Text style={{ color: theme.colors.foregroundMuted, fontSize: 14 }}>No description.</Text>;
   return (
-    <View style={{ gap: 4 }}>
+    <View>
       {parts.map((part, index) => {
+        const marginTop = spaceBefore(part, parts[index - 1]);
         if (part.kind === "text") {
-          // Issue templates leave HTML comments behind that GitHub doesn't show.
-          const text = part.text.replace(/<!--[\s\S]*?-->/g, "").trim();
-          return text ? <Markdown key={`text-${index}`}>{text}</Markdown> : null;
+          return (
+            <View key={index} style={{ marginTop }}>
+              {markdown(part.text.trim())}
+            </View>
+          );
+        }
+        if (part.kind === "heading") {
+          // One level down, so headings don't compete with the issue's title.
+          return (
+            <View key={index} style={{ marginTop }}>
+              {markdown(part.level < 6 ? `#${part.text}` : part.text)}
+            </View>
+          );
         }
         return (
-          <View key={`task-${part.line}`} style={{ flexDirection: "row", alignItems: "flex-start", gap: 8, paddingLeft: part.indent * 20 }}>
+          <View key={index} style={{ marginTop, flexDirection: "row", alignItems: "flex-start", gap: 10, paddingLeft: part.indent * 24 }}>
             <Pressable
               accessibilityRole="checkbox"
               accessibilityState={{ checked: part.checked, disabled }}
@@ -39,7 +65,8 @@ export function IssueBody({
               style={{
                 width: 16,
                 height: 16,
-                marginTop: 5,
+                // Centred on the first line of Paseo's 21 px high text.
+                marginTop: 2.5,
                 alignItems: "center",
                 justifyContent: "center",
                 borderRadius: 4,
@@ -50,9 +77,7 @@ export function IssueBody({
             >
               {part.checked ? <Icon name="Check" size={12} color={theme.colors.accentForeground} /> : null}
             </Pressable>
-            <View style={{ flex: 1, minWidth: 0, opacity: part.checked ? 0.6 : 1 }}>
-              <Markdown>{part.text}</Markdown>
-            </View>
+            <View style={{ flex: 1, minWidth: 0, opacity: part.checked ? 0.6 : 1 }}>{markdown(part.text)}</View>
           </View>
         );
       })}
