@@ -1,7 +1,7 @@
 import { Icon, ScrollView } from "@getpaseo/plugin/client/react-native";
 import { type RefObject, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
-import { inputStyle, type Theme } from "./controls";
+import { CheckBox, inputStyle, type Theme } from "./controls";
 import { measure } from "./drag";
 import { useEscape } from "./web";
 
@@ -72,20 +72,24 @@ export function Menu({
           borderRadius: 10,
           borderWidth: 1,
           borderColor: theme.colors.border,
-          backgroundColor: theme.colors.surface1,
           boxShadow: "0 8px 24px rgba(0, 0, 0, 0.2)",
         }}
       >
+        {/* See-through, so the cards below stay partly visible while filtering. */}
+        <View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, borderRadius: 9, backgroundColor: theme.colors.surface1, opacity: 0.85 }} />
         {options.length > 8 ? (
-          <TextInput
-            accessibilityLabel="Search options"
-            value={query}
-            onChangeText={setQuery}
-            placeholder="Search"
-            placeholderTextColor={theme.colors.foregroundMuted}
-            autoFocus
-            style={[inputStyle(theme), { paddingVertical: 6, marginBottom: 4 }]}
-          />
+          // In a View, because a bare input is drawn below the see-through layer.
+          <View>
+            <TextInput
+              accessibilityLabel="Search options"
+              value={query}
+              onChangeText={setQuery}
+              placeholder="Search"
+              placeholderTextColor={theme.colors.foregroundMuted}
+              autoFocus
+              style={[inputStyle(theme), { paddingVertical: 6, marginBottom: 4 }]}
+            />
+          </View>
         ) : null}
         <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled">
           {shown.map((option) => {
@@ -107,14 +111,15 @@ export function Menu({
                   paddingHorizontal: 8,
                   paddingVertical: 8,
                   borderRadius: 6,
-                  backgroundColor: pressed || checked ? theme.colors.surface2 : "transparent",
+                  backgroundColor: pressed || (checked && !multiple) ? theme.colors.surface2 : "transparent",
                 })}
               >
+                {multiple ? <CheckBox theme={theme} checked={checked} /> : null}
                 {option.color ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: option.color }} /> : null}
                 <Text style={{ flex: 1, color: theme.colors.foreground, fontSize: 13 }} numberOfLines={1}>
                   {option.label}
                 </Text>
-                {checked ? <Icon name="Check" size={14} color={theme.colors.accent} /> : null}
+                {checked && !multiple ? <Icon name="Check" size={14} color={theme.colors.accent} /> : null}
               </Pressable>
             );
           })}

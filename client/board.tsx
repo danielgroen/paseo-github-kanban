@@ -635,6 +635,7 @@ function CardTile({
       })}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        {card.type ? <TypeTag type={card.type} /> : null}
         <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }} numberOfLines={1} selectable={false}>
           #{card.number}
         </Text>
@@ -653,7 +654,6 @@ function CardTile({
       </Text>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 10, rowGap: 6 }}>
         {card.priority ? <PriorityTag priority={card.priority} /> : null}
-        {card.type ? <TypeTag type={card.type} /> : null}
         <TaskProgress theme={theme} body={card.body} />
         {card.labels.map((label) => (
           <LabelPill key={label.name} theme={theme} name={label.name} color={label.color} />
