@@ -1,5 +1,5 @@
-import type { PaseoApi } from "@getpaseo/client";
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
+import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -8,6 +8,7 @@ import type { cancelScheduleRpc, createScheduleRpc, listSchedulesRpc, Schedule }
 import { type AgentConfig, startAgent } from "../shared/start-agent";
 import { moveCard } from "./board";
 
+type PaseoApi = PluginHandlerContext["paseo"];
 type Stored = Schedule & Omit<RpcInput<typeof createScheduleRpc>, "repo" | "runAt">;
 
 // ponytail: one JSON file in the daemon's home; plugin settings are read-only
