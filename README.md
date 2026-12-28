@@ -52,6 +52,8 @@ Cards show their priority, type, labels and how far their task list is. The bar 
 
 Click a card to open it. The description is shown as Markdown, and task-list items can be ticked. The column, type, priority and labels are next to it, where you can change them, along with the GitHub project, assignees and dates. If someone changed a task on GitHub in the meantime, the plugin asks you to refresh instead of overwriting it.
 
+The pencil at the top edits the title and description. Next to it you can copy the issue's GitHub link or open it.
+
 ## List view
 
 The toggle in the header switches between the board and a **list view**. Priority and type are icons in both, with the type icons styled after Jira: a blue tick box for a task, a green bookmark for a feature and a red bug. The list shows every card on one page, grouped by column, with its repo, labels, assignee and last update. Paseo remembers which view you chose.
@@ -63,6 +65,8 @@ Press the ▶ button on a card or list row, or open the card, choose an agent an
 1. Creates a workspace on a new worktree branched from the project.
 2. Starts the agent there with the issue attached.
 3. Moves the card to **In progress**.
+
+**Discuss**, in the card view, starts an agent that reads the issue and the code, and then talks it through with you before it changes anything. The card stays where it is. You can also switch between the two under **Goal** when you start an agent.
 
 By default the first message tells the agent to open a pull request that includes `Closes #N`. The card then moves on its own:
 

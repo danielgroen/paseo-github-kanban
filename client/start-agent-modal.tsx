@@ -14,13 +14,34 @@ import { type BoardCard, cardRef, useScheduleActions, useSchedules } from "./use
 
 const NOW = "now";
 
-export function agentPrompt(card: Card, repo: string): string {
+// "build" goes straight to a pull request; "discuss" talks the issue through first.
+export type AgentGoal = "build" | "discuss";
+const GOALS: { value: AgentGoal; label: string }[] = [
+  { value: "build", label: "Build it" },
+  { value: "discuss", label: "Discuss first" },
+];
+
+export function agentPrompt(card: Card, repo: string, goal: AgentGoal = "build"): string {
+  const deliver = `ommit your work and open a pull request whose description includes "Closes #${card.number}".`;
+  if (goal === "discuss") {
+    return [
+      `Let's discuss GitHub issue #${card.number} in ${repo}: ${card.title}`,
+      "The issue is attached.",
+      "",
+      "Don't change anything yet. Read the issue and the code it touches, then tell me briefly:",
+      "- whether the issue is still relevant",
+      "- how you would approach it, and what the alternatives are",
+      "- what you need me to decide",
+      "",
+      `Wait for my go-ahead before you build anything. After that, c${deliver}`,
+    ].join("\n");
+  }
   return [
     `Work on GitHub issue #${card.number} in ${repo}: ${card.title}`,
     "The issue is attached.",
     "",
     "When you're done:",
-    `Commit your work and open a pull request whose description includes "Closes #${card.number}".`,
+    `C${deliver}`,
   ].join("\n");
 }
 
@@ -145,6 +166,7 @@ export function StartAgentModal({
   card,
   reference,
   boardId,
+  initialGoal,
   onClose,
   onStarted,
 }: {
@@ -152,14 +174,15 @@ export function StartAgentModal({
   card: BoardCard;
   reference: string;
   boardId: string | null;
+  initialGoal: AgentGoal;
   onClose(): void;
-  onStarted(agentId: string): void;
+  onStarted(agentId: string, goal: AgentGoal): void;
 }) {
   return (
     <Modal title={`Start agent on ${reference}`} open onOpenChange={(open) => !open && onClose()}>
       <Modal.Content>
         <Text style={{ color: theme.colors.foreground, fontSize: 16, fontWeight: "600", lineHeight: 22 }}>{card.title}</Text>
-        <StartAgent theme={theme} card={card} boardId={boardId} onStarted={onStarted} onClose={onClose} />
+        <StartAgent theme={theme} card={card} boardId={boardId} initialGoal={initialGoal} onStarted={onStarted} onClose={onClose} />
       </Modal.Content>
     </Modal>
   );
@@ -169,33 +192,42 @@ function StartAgent({
   theme,
   card,
   boardId,
+  initialGoal,
   onStarted,
   onClose,
 }: {
   theme: Theme;
   card: BoardCard;
   boardId: string | null;
-  onStarted(agentId: string): void;
+  initialGoal: AgentGoal;
+  onStarted(agentId: string, goal: AgentGoal): void;
   onClose(): void;
 }) {
   const paseo = usePaseo();
   const toast = useToast();
   const picker = useAgentPicker(card.project.projectRootPath);
-  const [prompt, setPrompt] = useState(() => agentPrompt(card, card.repo.nameWithOwner));
+  const [goal, setGoal] = useState(initialGoal);
+  // Each goal keeps its own text, so switching back and forth loses no edits.
+  const [prompts, setPrompts] = useState<Record<AgentGoal, string>>(() => ({
+    build: agentPrompt(card, card.repo.nameWithOwner, "build"),
+    discuss: agentPrompt(card, card.repo.nameWithOwner, "discuss"),
+  }));
+  const prompt = prompts[goal];
   const images = useImages(true, toast.error);
   const scheduled = useSchedules().get(card.key);
   const schedules = useScheduleActions((error) => toast.error(`Couldn't update the schedule: ${errorMessage(error)}`));
   // Fixed when the view opens, so "In 1 hour" doesn't drift while you type.
   const [presets] = useState(() => schedulePresets());
   const [when, setWhen] = useState(NOW);
-  const runAt = presets.find((p) => p.at === when)?.at;
+  // A conversation needs you there, so only building can be scheduled.
+  const runAt = goal === "build" ? presets.find((p) => p.at === when)?.at : undefined;
 
   const start = useMutation({
     mutationFn: (config: AgentConfig) => startAgent(paseo, { card, project: card.project, config, prompt, images: images.images }),
     onSuccess: (agentId) => {
       picker.remember();
       if (scheduled) schedules.cancel.mutate(scheduled);
-      onStarted(agentId);
+      onStarted(agentId, goal);
     },
     onError: (error) => toast.error(`Couldn't start the agent: ${errorMessage(error)}`),
   });
@@ -231,25 +263,30 @@ function StartAgent({
           />
         </View>
       ) : null}
+      <SettingsCard>
+        <SettingsSelect label="Goal" value={goal} options={GOALS} onValueChange={(value) => setGoal(value as AgentGoal)} />
+      </SettingsCard>
       <AgentPicker theme={theme} picker={picker} />
       <TextInput
         accessibilityLabel="First message"
         value={prompt}
-        onChangeText={setPrompt}
+        onChangeText={(text) => setPrompts((current) => ({ ...current, [goal]: text }))}
         multiline
         style={inputStyle(theme, true)}
         placeholderTextColor={theme.colors.foregroundMuted}
       />
       <ImageAttachments theme={theme} images={images} />
-      <SettingsCard>
-        <SettingsSelect
-          label="When"
-          hint={runAt ? "Paseo starts the agent then, even with the app closed." : undefined}
-          value={when}
-          options={[{ value: NOW, label: "Now" }, ...presets.map((p) => ({ value: p.at, label: p.label }))]}
-          onValueChange={setWhen}
-        />
-      </SettingsCard>
+      {goal === "build" ? (
+        <SettingsCard>
+          <SettingsSelect
+            label="When"
+            hint={runAt ? "Paseo starts the agent then, even with the app closed." : undefined}
+            value={when}
+            options={[{ value: NOW, label: "Now" }, ...presets.map((p) => ({ value: p.at, label: p.label }))]}
+            onValueChange={setWhen}
+          />
+        </SettingsCard>
+      ) : null}
       {runAt && images.images.length > 0 ? <Text style={muted}>Images aren't kept for scheduled starts.</Text> : null}
       <View style={{ flexDirection: "row" }}>
         {runAt ? (
@@ -264,8 +301,8 @@ function StartAgent({
         ) : (
           <Button
             theme={theme}
-            label={start.isPending ? "Starting…" : "Start agent"}
-            icon="Play"
+            label={start.isPending ? "Starting…" : goal === "discuss" ? "Start discussion" : "Start agent"}
+            icon={goal === "discuss" ? "MessageCircle" : "Play"}
             primary
             disabled={!config || !prompt.trim() || start.isPending}
             onPress={() => config && start.mutate(config)}
