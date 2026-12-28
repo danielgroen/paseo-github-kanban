@@ -240,10 +240,12 @@ export function IconButton({
   icon,
   label,
   accessibilityLabel,
+  size = 14,
   onPress,
 }: {
   theme: Theme;
   icon: string;
+  size?: number;
   label?: string;
   accessibilityLabel: string;
   onPress(): void;
@@ -263,7 +265,7 @@ export function IconButton({
         backgroundColor: pressed ? theme.colors.surface2 : "transparent",
       })}
     >
-      <Icon name={icon} size={14} color={theme.colors.foregroundMuted} />
+      <Icon name={icon} size={size} color={theme.colors.foregroundMuted} />
       {label ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>{label}</Text> : null}
     </Pressable>
   );
