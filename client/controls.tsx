@@ -113,9 +113,17 @@ export function LabelPill({ theme, name, color }: { theme: Theme; name: string; 
 }
 
 const PRIORITY_ICONS: Record<string, string> = { urgent: "CircleAlert", high: "ChevronsUp", medium: "Equal", low: "ChevronDown" };
-const TYPE_ICONS: Record<string, string> = { bug: "Bug", feature: "Sparkles", task: "SquareCheck" };
+const TYPE_ICONS: Record<string, string> = { bug: "Bug", feature: "Sparkles", task: "ClipboardList" };
 
-function IconTag({ theme, icon, name, color }: { theme: Theme; icon: string; name: string; color: string }) {
+// `iconOnly` leaves the name to screen readers, for rows where the column says enough.
+function IconTag({ theme, icon, name, color, iconOnly }: { theme: Theme; icon: string; name: string; color: string; iconOnly?: boolean }) {
+  if (iconOnly) {
+    return (
+      <View accessibilityLabel={name}>
+        <Icon name={icon} size={15} color={githubColor(color)} />
+      </View>
+    );
+  }
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
       <Icon name={icon} size={13} color={githubColor(color)} />
@@ -126,12 +134,12 @@ function IconTag({ theme, icon, name, color }: { theme: Theme; icon: string; nam
   );
 }
 
-export function PriorityTag({ theme, priority }: { theme: Theme; priority: NonNullable<Card["priority"]> }) {
-  return <IconTag theme={theme} icon={PRIORITY_ICONS[priority.name.toLowerCase()] ?? "Flag"} {...priority} />;
+export function PriorityTag({ theme, priority, iconOnly }: { theme: Theme; priority: NonNullable<Card["priority"]>; iconOnly?: boolean }) {
+  return <IconTag theme={theme} iconOnly={iconOnly} icon={PRIORITY_ICONS[priority.name.toLowerCase()] ?? "Flag"} {...priority} />;
 }
 
-export function TypeTag({ theme, type }: { theme: Theme; type: NonNullable<Card["type"]> }) {
-  return <IconTag theme={theme} icon={TYPE_ICONS[type.name.toLowerCase()] ?? "CircleDot"} {...type} />;
+export function TypeTag({ theme, type, iconOnly }: { theme: Theme; type: NonNullable<Card["type"]>; iconOnly?: boolean }) {
+  return <IconTag theme={theme} iconOnly={iconOnly} icon={TYPE_ICONS[type.name.toLowerCase()] ?? "CircleDot"} {...type} />;
 }
 
 // How far along the issue's task list is ("2/5"). Nothing without a task list.
