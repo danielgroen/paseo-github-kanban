@@ -10,6 +10,10 @@ export type OpenMenu = { id: string; x: number; y: number; rootWidth: number; ro
 
 const WIDTH = 260;
 const MARGIN = 12;
+const MAX_HEIGHT = 520;
+const FILL = { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 } as const;
+// Web only, so React Native's types don't know it; elsewhere it does nothing.
+const BLUR = { backdropFilter: "blur(6px)" } as object;
 
 // Where a menu under `button` goes, in the coordinates of the surface.
 export async function anchorBelow(id: string, button: View | null, root: View | null): Promise<OpenMenu | null> {
@@ -58,16 +62,20 @@ export function Menu({
   const [query, setQuery] = useState("");
   useEscape(onClose);
   const shown = options.filter((option) => option.label.toLowerCase().includes(query.trim().toLowerCase()));
+  // Room for every option, about 33 px each, plus the search field and "Show all".
+  // A button low on the screen gets its menu moved up instead of cut short.
+  const wanted = Math.min(MAX_HEIGHT, options.length * 33 + (options.length > 8 ? 44 : 0) + (onClear ? 44 : 0) + 12);
+  const top = Math.max(MARGIN, Math.min(menu.y, menu.rootHeight - MARGIN - wanted));
   return (
-    <View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 20 }}>
-      <Pressable accessibilityLabel="Close the menu" onPress={onClose} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }} />
+    <View style={{ ...FILL, zIndex: 20 }}>
+      <Pressable accessibilityLabel="Close the menu" onPress={onClose} style={FILL} />
       <View
         style={{
           position: "absolute",
           left: menu.x,
-          top: menu.y,
+          top,
           width: Math.min(WIDTH, menu.rootWidth - 2 * MARGIN),
-          maxHeight: Math.max(160, Math.min(380, menu.rootHeight - menu.y - MARGIN)),
+          maxHeight: Math.min(MAX_HEIGHT, menu.rootHeight - top - MARGIN),
           padding: 4,
           borderRadius: 10,
           borderWidth: 1,
@@ -76,7 +84,8 @@ export function Menu({
         }}
       >
         {/* See-through, so the cards below stay partly visible while filtering. */}
-        <View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, borderRadius: 9, backgroundColor: theme.colors.surface1, opacity: 0.85 }} />
+        <View style={[FILL, { borderRadius: 9 }, BLUR]} />
+        <View style={{ ...FILL, borderRadius: 9, backgroundColor: theme.colors.surface1, opacity: 0.75 }} />
         {options.length > 8 ? (
           // In a View, because a bare input is drawn below the see-through layer.
           <View>

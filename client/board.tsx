@@ -95,11 +95,6 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
 
   const [openCard, setOpenCard] = useState<string | null>(null);
   const [startFor, setStartFor] = useState<string | null>(null);
-  const [startGoal, setStartGoal] = useState<AgentGoal>("build");
-  const startAgentOn = (key: string, goal: AgentGoal = "build") => {
-    setStartGoal(goal);
-    setStartFor(key);
-  };
   const [clearingDone, setClearingDone] = useState(false);
   const [creating, setCreating] = useState(false);
   const [compactColumn, setCompactColumn] = useState<ColumnId>("todo");
@@ -193,7 +188,7 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
         schedules={schedules}
         openKey={openCard}
         onOpen={setOpenCard}
-        onStartAgent={startAgentOn}
+        onStartAgent={setStartFor}
         onArchive={archiveKey}
         onClearDone={() => setClearingDone(true)}
       />
@@ -223,7 +218,7 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
           drag={drag}
           openKey={null}
           onOpen={setOpenCard}
-          onStartAgent={startAgentOn}
+          onStartAgent={setStartFor}
           onArchive={archiveKey}
           compact
         />
@@ -254,7 +249,7 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
               drag={drag}
               openKey={openCard}
               onOpen={setOpenCard}
-              onStartAgent={startAgentOn}
+              onStartAgent={setStartFor}
               onArchive={archiveKey}
               onClearDone={() => setClearingDone(true)}
             />
@@ -403,18 +398,6 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
         </Modal.Content>
       </Modal>
 
-      {startCard ? (
-        <StartAgentModal
-          theme={theme}
-          card={startCard}
-          reference={cardRef(startCard)}
-          boardId={boardId ?? null}
-          initialGoal={startGoal}
-          onClose={() => setStartFor(null)}
-          onStarted={(agentId, goal) => agentStarted(startCard, agentId, goal)}
-        />
-      ) : null}
-
       {card && cardFields ? (
         <CardDetail
           key={card.key}
@@ -429,12 +412,25 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
           onMove={(column) => move.mutate({ card, column })}
           onUpdate={updateCard}
           onOpenLabels={(button) => menu.open("card-labels", button)}
-          onStartAgent={(goal) => startAgentOn(card.key, goal)}
+          onStartAgent={() => setStartFor(card.key)}
           onArchive={() => {
             setOpenCard(null);
             archive.mutate(card);
             toast.show(`Archived ${cardRef(card)}. Reopen it on GitHub to bring it back.`);
           }}
+        />
+      ) : null}
+
+      {startCard ? (
+        <StartAgentModal
+          // Not the bare key: the card view beside it already uses that.
+          key={`start ${startCard.key}`}
+          compact={layout.compact}
+          theme={theme}
+          card={startCard}
+          boardId={boardId ?? null}
+          onClose={() => setStartFor(null)}
+          onStarted={(agentId, goal) => agentStarted(startCard, agentId, goal)}
         />
       ) : null}
 
