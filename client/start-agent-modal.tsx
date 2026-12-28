@@ -1,16 +1,16 @@
 import type { PaseoAgentConfig, PaseoApi } from "./paseo-types";
 import { usePaseo, useSettings } from "@getpaseo/plugin/client";
 import { Modal, TextInput, useToast } from "@getpaseo/plugin/client/react-native";
-import { ExternalLink, SettingsCard, SettingsSelect } from "@getpaseo/plugin/client/ui";
+import { SettingsCard, SettingsSelect } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Text, View } from "react-native";
-import { boardSettings, type Card, COLUMNS, type ColumnId } from "../shared/board";
+import { boardSettings, type Card } from "../shared/board";
 import { type AgentConfig, startAgent } from "../shared/start-agent";
 import { runAtLabel, schedulePresets } from "../shared/time";
-import { Button, errorMessage, inputStyle, LabelPill, RepoTag, ScheduleBadge, type Theme } from "./controls";
+import { Button, errorMessage, inputStyle, ScheduleBadge, type Theme } from "./controls";
 import { ImageAttachments, useImages } from "./images";
-import { type BoardCard, cardRef, repoName, useScheduleActions, useSchedules } from "./use-boards";
+import { type BoardCard, cardRef, useScheduleActions, useSchedules } from "./use-boards";
 
 const NOW = "now";
 
@@ -139,91 +139,19 @@ export function AgentPicker({ theme, picker }: { theme: Theme; picker: ReturnTyp
   );
 }
 
-export function CardModal({
-  theme,
-  card,
-  reference,
-  onClose,
-  onMove,
-  onArchive,
-  onAgentStarted,
-}: {
-  theme: Theme;
-  card: BoardCard;
-  reference: string;
-  onClose(): void;
-  onMove(column: ColumnId): void;
-  onArchive(): void;
-  onAgentStarted(agentId: string): void;
-}) {
-  const heading = { color: theme.colors.foregroundMuted, fontSize: 12, fontWeight: "600" as const };
-  return (
-    <Modal title={reference} open onOpenChange={(open) => !open && onClose()}>
-      <Modal.Content>
-        <Text style={{ color: theme.colors.foreground, fontSize: 18, fontWeight: "600", lineHeight: 24 }} selectable>
-          {card.title}
-        </Text>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-          <RepoTag theme={theme} name={repoName(card)} />
-          {card.labels.map((label) => (
-            <LabelPill key={label.name} theme={theme} name={label.name} color={label.color} />
-          ))}
-        </View>
-        <Text style={{ color: theme.colors.foregroundMuted, fontSize: 14, lineHeight: 20 }} selectable>
-          {card.body.trim() || "No description."}
-        </Text>
-        <ExternalLink href={card.url}>Open on GitHub</ExternalLink>
-
-        <View style={{ gap: 8 }}>
-          <Text style={heading}>COLUMN</Text>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            {COLUMNS.map((column) => (
-              <Button
-                key={column.id}
-                theme={theme}
-                label={column.title}
-                primary={column.id === card.column}
-                accessibilityLabel={`Move to ${column.title}`}
-                onPress={() => column.id !== card.column && onMove(column.id)}
-              />
-            ))}
-          </View>
-        </View>
-
-        {card.column !== "done" ? (
-          <StartAgent theme={theme} card={card} onStarted={onAgentStarted} onClose={onClose} />
-        ) : null}
-
-        <View style={{ gap: 8 }}>
-          <Text style={heading}>ISSUE</Text>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            {card.column !== "done" ? (
-              <Button theme={theme} label="Close issue" icon="CircleCheck" onPress={() => onMove("done")} />
-            ) : null}
-            <Button theme={theme} label="Archive" icon="Archive" onPress={onArchive} />
-          </View>
-          <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>
-            {card.column === "done"
-              ? "Archive hides this card with the kanban:archived label; the issue stays closed as completed."
-              : "Archive closes the issue as not planned and hides it. Reopen it on GitHub to bring it back."}
-          </Text>
-        </View>
-      </Modal.Content>
-    </Modal>
-  );
-}
-
-// "Start agent" straight from a card tile or list row, without the card view.
+// Starts or schedules an agent on a card, from its tile, list row or detail view.
 export function StartAgentModal({
   theme,
   card,
   reference,
+  boardId,
   onClose,
   onStarted,
 }: {
   theme: Theme;
   card: BoardCard;
   reference: string;
+  boardId: string | null;
   onClose(): void;
   onStarted(agentId: string): void;
 }) {
@@ -231,7 +159,7 @@ export function StartAgentModal({
     <Modal title={`Start agent on ${reference}`} open onOpenChange={(open) => !open && onClose()}>
       <Modal.Content>
         <Text style={{ color: theme.colors.foreground, fontSize: 16, fontWeight: "600", lineHeight: 22 }}>{card.title}</Text>
-        <StartAgent theme={theme} card={card} onStarted={onStarted} onClose={onClose} showHeading={false} />
+        <StartAgent theme={theme} card={card} boardId={boardId} onStarted={onStarted} onClose={onClose} />
       </Modal.Content>
     </Modal>
   );
@@ -240,15 +168,15 @@ export function StartAgentModal({
 function StartAgent({
   theme,
   card,
+  boardId,
   onStarted,
   onClose,
-  showHeading = true,
 }: {
   theme: Theme;
   card: BoardCard;
+  boardId: string | null;
   onStarted(agentId: string): void;
   onClose(): void;
-  showHeading?: boolean;
 }) {
   const paseo = usePaseo();
   const toast = useToast();
@@ -275,7 +203,7 @@ function StartAgent({
     const { projectId, projectRootPath } = card.project;
     const { key: _key, repo, project: _project, ...data } = card;
     schedules.create.mutate(
-      { repo: repo.nameWithOwner, card: data, runAt: at, project: { projectId, projectRootPath }, config: { ...config }, prompt },
+      { repo: repo.nameWithOwner, card: data, runAt: at, project: { projectId, projectRootPath }, config: { ...config }, prompt, boardId },
       {
         onSuccess: () => {
           picker.remember();
@@ -290,9 +218,6 @@ function StartAgent({
 
   return (
     <View style={{ gap: 8 }}>
-      {showHeading ? (
-        <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, fontWeight: "600" }}>START AN AGENT</Text>
-      ) : null}
       {scheduled ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <ScheduleBadge theme={theme} schedule={scheduled} long />

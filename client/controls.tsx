@@ -1,11 +1,29 @@
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
-import type { ReactNode } from "react";
+import { type ReactNode, useMemo } from "react";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import { Pressable, Text, View } from "react-native";
-import type { ColumnId, Schedule } from "../shared/board";
+import type { Card, ColumnId, Schedule } from "../shared/board";
+import { taskProgress } from "../shared/tasks";
 import { runAtLabel } from "../shared/time";
 
 export type Theme = PluginSurfaceProps["theme"];
+
+// Barely-there fill for column lanes and empty lists. Grey with a low alpha
+// shows up the same on light and dark themes.
+export const LANE_COLOR = "rgba(128, 128, 128, 0.05)";
+
+// GitHub names the colours of types and priorities instead of giving a hex value.
+const GITHUB_COLORS: Record<string, string> = {
+  GRAY: "#8b949e",
+  BLUE: "#3b82f6",
+  GREEN: "#22a35a",
+  YELLOW: "#d4a017",
+  ORANGE: "#f0883e",
+  RED: "#e5534b",
+  PINK: "#ec4899",
+  PURPLE: "#8b5cf6",
+};
+export const githubColor = (name: string) => GITHUB_COLORS[name] ?? GITHUB_COLORS.GRAY;
 
 export function Button({
   theme,
@@ -74,8 +92,21 @@ export function columnColor(theme: Theme, column: ColumnId): string {
   return theme.colors.foregroundMuted;
 }
 
-export function LabelPill({ theme, name, color }: { theme: Theme; name: string; color: string }) {
-  return (
+// With `onPress` the pill is a toggle, and `selected` says whether it's on.
+export function LabelPill({
+  theme,
+  name,
+  color,
+  selected,
+  onPress,
+}: {
+  theme: Theme;
+  name: string;
+  color: string;
+  selected?: boolean;
+  onPress?(): void;
+}) {
+  const pill = (
     <View
       style={{
         flexDirection: "row",
@@ -84,12 +115,63 @@ export function LabelPill({ theme, name, color }: { theme: Theme; name: string; 
         paddingHorizontal: 6,
         paddingVertical: 2,
         borderRadius: 999,
+        borderWidth: 1,
+        borderColor: selected ? theme.colors.accent : "transparent",
         backgroundColor: theme.colors.surface2,
       }}
     >
       {/* The dot is GitHub's label colour; the text stays on theme colours. */}
       <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: `#${color}` }} />
-      <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>{name}</Text>
+      <Text style={{ color: selected ? theme.colors.foreground : theme.colors.foregroundMuted, fontSize: 11 }}>{name}</Text>
+    </View>
+  );
+  if (selected === undefined) return pill;
+  return (
+    <Pressable
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: selected, disabled: !onPress }}
+      accessibilityLabel={name}
+      disabled={!onPress}
+      hitSlop={4}
+      onPress={onPress}
+    >
+      {pill}
+    </Pressable>
+  );
+}
+
+const PRIORITY_ICONS: Record<string, string> = { urgent: "CircleAlert", high: "ChevronsUp", medium: "Equal", low: "ChevronDown" };
+const TYPE_ICONS: Record<string, string> = { bug: "Bug", feature: "Sparkles", task: "SquareCheck" };
+
+function IconTag({ theme, icon, name, color }: { theme: Theme; icon: string; name: string; color: string }) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+      <Icon name={icon} size={13} color={githubColor(color)} />
+      <Text style={{ color: theme.colors.foreground, fontSize: 12 }} selectable={false}>
+        {name}
+      </Text>
+    </View>
+  );
+}
+
+export function PriorityTag({ theme, priority }: { theme: Theme; priority: NonNullable<Card["priority"]> }) {
+  return <IconTag theme={theme} icon={PRIORITY_ICONS[priority.name.toLowerCase()] ?? "Flag"} {...priority} />;
+}
+
+export function TypeTag({ theme, type }: { theme: Theme; type: NonNullable<Card["type"]> }) {
+  return <IconTag theme={theme} icon={TYPE_ICONS[type.name.toLowerCase()] ?? "CircleDot"} {...type} />;
+}
+
+// How far along the issue's task list is ("2/5"). Nothing without a task list.
+export function TaskProgress({ theme, body }: { theme: Theme; body: string }) {
+  const { done, total } = useMemo(() => taskProgress(body), [body]);
+  if (total === 0) return null;
+  return (
+    <View accessibilityLabel={`${done} of ${total} tasks done`} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+      <Icon name="ListChecks" size={13} color={theme.colors.foregroundMuted} />
+      <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, fontVariant: ["tabular-nums"] }} selectable={false}>
+        {done}/{total}
+      </Text>
     </View>
   );
 }
@@ -170,11 +252,13 @@ export function ColumnHeading({
 export function IconButton({
   theme,
   icon,
+  label,
   accessibilityLabel,
   onPress,
 }: {
   theme: Theme;
   icon: string;
+  label?: string;
   accessibilityLabel: string;
   onPress(): void;
 }) {
@@ -185,12 +269,16 @@ export function IconButton({
       hitSlop={8}
       onPress={onPress}
       style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 4,
         padding: 4,
         borderRadius: 6,
         backgroundColor: pressed ? theme.colors.surface2 : "transparent",
       })}
     >
       <Icon name={icon} size={14} color={theme.colors.foregroundMuted} />
+      {label ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>{label}</Text> : null}
     </Pressable>
   );
 }
