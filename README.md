@@ -40,17 +40,17 @@ In the card view, **Close issue** closes it as completed and the card moves to D
 
 To clear out Done, use the archive button on a done card or **Clear** in the Done column's heading.
 
-**New card** creates an issue and asks which project it belongs to. Projects that share a GitHub repo appear once. The board refreshes every 5 minutes and when you press refresh.
+**New issue** creates an issue and asks which project it belongs to. Projects that share a GitHub repo appear once. The board refreshes every 5 minutes and when you press refresh.
 
 ## Filters and sorting
 
-Cards show their priority, type, labels and how far their task list is. The bar above the board filters on repo, type, priority and label, and sorts by priority, last update, newest or repo. Paseo remembers your choices. Done is sorted by last update when you sort by priority.
+Cards show their priority, type, labels and how far their task list is. The bar above the board filters on repo, type, priority and label, and sorts by priority, last update, creation date or repo, in either direction. Paseo remembers your choices. Done is sorted by last update when you sort by priority.
 
 **Type** is GitHub's issue type. **Priority** is the issue field with that name; its options are ranked in the order they have on GitHub.
 
 ## Card view
 
-Click a card to open it next to the board, or full screen on a phone. The description is shown as Markdown, and task-list items can be ticked. You can change the column, type, priority and labels there. If someone changed a task on GitHub in the meantime, the plugin asks you to refresh instead of overwriting it.
+Click a card to open it. The description is shown as Markdown, and task-list items can be ticked. The column, type, priority and labels are next to it, where you can change them, along with the GitHub project, assignees and dates. If someone changed a task on GitHub in the meantime, the plugin asks you to refresh instead of overwriting it.
 
 ## List view
 

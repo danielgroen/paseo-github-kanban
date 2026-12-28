@@ -12,6 +12,7 @@ import {
   ColumnHeading,
   columnColor,
   errorMessage,
+  GitHubIcon,
   IconButton,
   LabelPill,
   LANE_COLOR,
@@ -106,7 +107,7 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
     for (const card of shown) groups.get(card.column)!.push(card);
     for (const [column, cards] of groups) {
       // What was finished last matters more there than how urgent it was.
-      cards.sort(compareCards(column === "done" && sort === "priority" ? "updated" : sort));
+      cards.sort(compareCards(column === "done" && sort.by === "priority" ? { by: "updated", reverse: false } : sort));
     }
     return groups;
   }, [shown, sort]);
@@ -130,7 +131,6 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
       message: { padding: layout.compact ? 16 : 24, gap: 12, alignItems: "flex-start" as const },
       messageText: { color: theme.colors.foregroundMuted, fontSize: 14 },
       notice: { color: theme.colors.foregroundMuted, fontSize: 12, paddingHorizontal: layout.compact ? 16 : 24, paddingBottom: 8 },
-      main: { flex: 1, flexDirection: "row" as const, minHeight: 0 },
       columns: { gap: COLUMN_GAP, paddingHorizontal: BOARD_PADDING, paddingBottom: 16 },
       tabs: { flexGrow: 0, paddingHorizontal: 16 },
       tabsContent: { gap: 8, paddingBottom: 8 },
@@ -284,8 +284,8 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
     if (id === "sort") {
       return {
         options: SORTS.map((s) => ({ value: s.id, label: s.label })),
-        selected: [sort],
-        onSelect: (value) => updatePrefs({ sort: value as SortId }),
+        selected: [sort.by],
+        onSelect: (value) => updatePrefs({ sort: { by: value as SortId, reverse: false } }),
       };
     }
     if (id === "board") {
@@ -314,9 +314,12 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
     <View ref={drag.rootRef} style={styles.screen}>
       <View style={styles.header}>
         <View style={styles.titleBlock}>
-          <Text style={styles.title} numberOfLines={1}>
-            GitHub issues
-          </Text>
+          <View accessibilityLabel="GitHub issues" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <GitHubIcon size={layout.compact ? 18 : 20} color={theme.colors.foreground} />
+            <Text style={styles.title} numberOfLines={1}>
+              Issues
+            </Text>
+          </View>
           {boards.repos.length > 0 ? (
             <Text style={styles.muted}>
               {shown.length === boards.cards.length ? shown.length : `${shown.length} of ${boards.cards.length}`}{" "}
@@ -336,7 +339,7 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
         />
         <Button
           theme={theme}
-          label="New card"
+          label="New issue"
           icon="Plus"
           primary
           disabled={boards.repos.length === 0}
@@ -359,37 +362,12 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
           options={options}
           board={projectBoards.length > 0 ? (projectBoards.find((b) => b.id === boardId)?.title ?? "Kanban labels") : null}
           onOpen={menu.open}
+          onReverse={() => updatePrefs({ sort: { ...sort, reverse: !sort.reverse } })}
           onReset={() => updatePrefs({ filters: NO_FILTERS })}
         />
       ) : null}
 
-      <View style={styles.main}>
-        <View style={{ flex: 1, minWidth: 0 }}>{body}</View>
-        {card && cardFields ? (
-          <CardDetail
-            theme={theme}
-            compact={layout.compact}
-            card={card}
-            fields={cardFields}
-            schedule={schedules.get(card.key)}
-            saving={update.isPending}
-            onClose={() => setOpenCard(null)}
-            onMove={(column) => move.mutate({ card, column })}
-            onUpdate={updateCard}
-            onOpenLabels={(button) => menu.open("card-labels", button)}
-            onStartAgent={() => {
-              // Two sheets on top of each other don't work on a phone.
-              if (layout.compact) setOpenCard(null);
-              setStartFor(card.key);
-            }}
-            onArchive={() => {
-              setOpenCard(null);
-              archive.mutate(card);
-              toast.show(`Archived ${cardRef(card)}. Reopen it on GitHub to bring it back.`);
-            }}
-          />
-        ) : null}
-      </View>
+      <View style={{ flex: 1, minHeight: 0 }}>{body}</View>
 
       {boards.repos.length > 0 ? (
         <NewCardModal
@@ -425,6 +403,28 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
           boardId={boardId ?? null}
           onClose={() => setStartFor(null)}
           onStarted={(agentId) => agentStarted(startCard, agentId)}
+        />
+      ) : null}
+
+      {card && cardFields ? (
+        <CardDetail
+          theme={theme}
+          compact={layout.compact}
+          card={card}
+          fields={cardFields}
+          board={projectBoards.find((b) => b.id === boardId)?.title ?? null}
+          schedule={schedules.get(card.key)}
+          saving={update.isPending}
+          onClose={() => setOpenCard(null)}
+          onMove={(column) => move.mutate({ card, column })}
+          onUpdate={updateCard}
+          onOpenLabels={(button) => menu.open("card-labels", button)}
+          onStartAgent={() => setStartFor(card.key)}
+          onArchive={() => {
+            setOpenCard(null);
+            archive.mutate(card);
+            toast.show(`Archived ${cardRef(card)}. Reopen it on GitHub to bring it back.`);
+          }}
         />
       ) : null}
 
@@ -555,10 +555,9 @@ function Column({
         scrollEnabled={!drag.active}
         contentContainerStyle={{ gap: 8, paddingHorizontal: compact ? 16 : 0, paddingBottom: 16 }}
       >
-        {cards.length === 0 ? (
-          <View style={compact ? { padding: 12, borderRadius: 10, backgroundColor: LANE_COLOR } : { paddingVertical: 8 }}>
-            <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13 }}>No cards</Text>
-          </View>
+        {/* An empty column needs no text: the lane shows it's there. A phone has no lanes. */}
+        {cards.length === 0 && compact ? (
+          <View style={{ height: 96, borderRadius: 10, backgroundColor: LANE_COLOR }} />
         ) : (
           cards.map((card) => (
             <Draggable key={card.key} drag={drag} card={card}>

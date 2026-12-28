@@ -151,7 +151,9 @@ export const boardSettings = defineSettings({
     // Last thinking level picked for a model that offers them.
     thinking: z.string().nullable().default(null),
     view: z.enum(["board", "list"]).default("board"),
-    sort: z.enum(["priority", "updated", "created", "repo"]).default("priority"),
+    sort: z
+      .object({ by: z.enum(["priority", "updated", "created", "repo"]), reverse: z.boolean() })
+      .default({ by: "priority", reverse: false }),
     filters: z
       .object({
         repos: z.array(z.string()),

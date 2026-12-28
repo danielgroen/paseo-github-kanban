@@ -3,10 +3,11 @@
 export const SORTS = [
   { id: "priority", label: "Priority" },
   { id: "updated", label: "Last updated" },
-  { id: "created", label: "Newest" },
+  { id: "created", label: "Created" },
   { id: "repo", label: "Repo" },
 ] as const;
 export type SortId = (typeof SORTS)[number]["id"];
+export type Sort = { by: SortId; reverse: boolean };
 
 // Each list holds the picked values; empty means "show all".
 export type Filters = { repos: string[]; types: string[]; priorities: string[]; labels: string[] };
@@ -37,13 +38,18 @@ export function matches(card: Filterable, filters: Filters): boolean {
   );
 }
 
-export function compareCards(sort: SortId): (a: Filterable, b: Filterable) => number {
+export function compareCards({ by, reverse }: Sort): (a: Filterable, b: Filterable) => number {
   const updated = (a: Filterable, b: Filterable) => b.updatedAt.localeCompare(a.updatedAt);
-  // Cards without a priority go last.
   const rank = (card: Filterable) => card.priority?.rank ?? Number.MAX_SAFE_INTEGER;
-  const priority = (a: Filterable, b: Filterable) => rank(a) - rank(b) || updated(a, b);
-  if (sort === "priority") return priority;
-  if (sort === "created") return (a, b) => b.createdAt.localeCompare(a.createdAt);
-  if (sort === "repo") return (a, b) => a.repo.nameWithOwner.localeCompare(b.repo.nameWithOwner) || priority(a, b);
-  return updated;
+  // Reversing turns the chosen order around, not the tie-breakers behind it.
+  const flip = reverse ? -1 : 1;
+  const priority = (a: Filterable, b: Filterable, sign = 1) => {
+    // No priority stays last either way.
+    if (!a.priority !== !b.priority) return a.priority ? -1 : 1;
+    return sign * (rank(a) - rank(b)) || updated(a, b);
+  };
+  if (by === "priority") return (a, b) => priority(a, b, flip);
+  if (by === "created") return (a, b) => flip * b.createdAt.localeCompare(a.createdAt);
+  if (by === "repo") return (a, b) => flip * a.repo.nameWithOwner.localeCompare(b.repo.nameWithOwner) || priority(a, b);
+  return (a, b) => flip * updated(a, b);
 }

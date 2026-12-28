@@ -30,6 +30,8 @@ test("compareCards sorts by priority, then by last update, with no priority last
     card("old high", { priority: { name: "High", rank: 1 }, updatedAt: "2026-02-01" }),
     card("new high", { priority: { name: "High", rank: 1 }, updatedAt: "2026-03-01" }),
   ];
-  assert.deepEqual(cards.sort(compareCards("priority")).map((c) => c.name), ["new high", "old high", "low", "none"]);
-  assert.equal(cards.sort(compareCards("updated"))[0].name, "none");
+  assert.deepEqual(cards.sort(compareCards({ by: "priority", reverse: false })).map((c) => c.name), ["new high", "old high", "low", "none"]);
+  assert.deepEqual(cards.sort(compareCards({ by: "priority", reverse: true })).map((c) => c.name), ["low", "new high", "old high", "none"]);
+  assert.equal(cards.sort(compareCards({ by: "updated", reverse: false }))[0].name, "none");
+  assert.equal(cards.sort(compareCards({ by: "updated", reverse: true }))[0].name, "low");
 });

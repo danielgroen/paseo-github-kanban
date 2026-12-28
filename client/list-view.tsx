@@ -60,9 +60,7 @@ export function ListView({
               }
             />
             {cards.length === 0 ? (
-              <View style={{ padding: 12, borderRadius: 10, backgroundColor: LANE_COLOR }}>
-                <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13 }}>No cards</Text>
-              </View>
+              <View style={{ height: 40, borderRadius: 10, backgroundColor: LANE_COLOR }} />
             ) : (
               <View
                 style={{

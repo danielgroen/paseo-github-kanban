@@ -34,7 +34,7 @@ export function usePrefs(): { prefs: Prefs; ready: boolean; update(patch: Partia
     ready: settings.status !== "loading",
     prefs: {
       view: changed.view ?? saved?.view ?? "board",
-      sort: changed.sort ?? saved?.sort ?? "priority",
+      sort: changed.sort ?? saved?.sort ?? { by: "priority", reverse: false },
       filters: changed.filters ?? saved?.filters ?? NO_FILTERS,
       board: changed.board !== undefined ? changed.board : (saved?.board ?? null),
     },

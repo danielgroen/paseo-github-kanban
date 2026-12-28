@@ -2,8 +2,8 @@ import { Icon, ScrollView } from "@getpaseo/plugin/client/react-native";
 import { useRef } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { Card } from "../shared/board";
-import { type FilterId, type Filters, NONE, SORTS, type SortId } from "../shared/filters";
-import { githubColor, repoColor, TextAction, type Theme } from "./controls";
+import { type FilterId, type Filters, NONE, type Sort, SORTS } from "../shared/filters";
+import { githubColor, IconButton, repoColor, TextAction, type Theme } from "./controls";
 import type { MenuOption } from "./menu";
 import type { BoardRepo } from "./use-boards";
 
@@ -38,16 +38,18 @@ export function FilterBar({
   options,
   board,
   onOpen,
+  onReverse,
   onReset,
 }: {
   theme: Theme;
   compact: boolean;
   filters: Filters;
-  sort: SortId;
+  sort: Sort;
   options: Record<FilterId, MenuOption[]>;
   // Name of the GitHub project behind the columns; null when there is none to choose from.
   board: string | null;
   onOpen(id: string, button: View | null): void;
+  onReverse(): void;
   onReset(): void;
 }) {
   const filtering = FILTER_IDS.some((id) => filters[id].length > 0);
@@ -80,10 +82,15 @@ export function FilterBar({
       ) : null}
       <MenuButton
         theme={theme}
-        icon="ArrowDownWideNarrow"
-        label={SORTS.find((s) => s.id === sort)!.label}
-        accessibilityLabel="Sort cards"
+        label={`Sort: ${SORTS.find((s) => s.id === sort.by)!.label}`}
+        accessibilityLabel="Sort issues"
         onOpen={(button) => onOpen("sort", button)}
+      />
+      <IconButton
+        theme={theme}
+        icon={sort.reverse ? "ArrowUpNarrowWide" : "ArrowDownWideNarrow"}
+        accessibilityLabel="Reverse the order"
+        onPress={onReverse}
       />
     </>
   );

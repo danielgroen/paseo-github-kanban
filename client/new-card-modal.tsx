@@ -74,12 +74,12 @@ export function NewCardModal({
       images.clear();
       onOpenChange(false);
     },
-    onError: (error) => toast.error(`Couldn't create the card: ${errorMessage(error)}`),
+    onError: (error) => toast.error(`Couldn't create the issue: ${errorMessage(error)}`),
   });
   const submit = (withAgent: boolean) => title.trim() && !create.isPending && create.mutate(withAgent);
 
   return (
-    <Modal title="New card" open={open} onOpenChange={onOpenChange}>
+    <Modal title="New issue" open={open} onOpenChange={onOpenChange}>
       <Modal.Content>
         {targets.length > 1 || target.fields.types.length > 0 || target.fields.priorities.length > 0 ? (
           <SettingsCard>
@@ -105,7 +105,7 @@ export function NewCardModal({
             />
           </SettingsCard>
         ) : null}
-        <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13 }}>Creates an issue in {repo}.</Text>
+        <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13 }}>In {repo}</Text>
         <TextInput
           accessibilityLabel="Title"
           value={title}
@@ -130,7 +130,7 @@ export function NewCardModal({
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
           <Button
             theme={theme}
-            label={create.isPending && !create.variables ? "Creating…" : "Create card"}
+            label={create.isPending && !create.variables ? "Creating…" : "Create issue"}
             icon="Plus"
             primary
             disabled={!title.trim() || create.isPending}
