@@ -6,6 +6,7 @@ import { joinSections } from "../shared/draft";
 import { sameText, type Text } from "../shared/edit";
 import { checkTasks, openTasks } from "../shared/tasks";
 import { readCard, updateCard } from "./board";
+import { readCommentsForAgent } from "./comments";
 import { draftFiles, endDraft } from "./drafts";
 import { gh } from "./gh";
 
@@ -28,13 +29,13 @@ const asText = ({ title, body, type, priority, labels }: Card) =>
 const readIssue = defineAgentTool({
   name: READ_TOOL,
   title: "Read the issue",
-  description: "Read this chat's GitHub issue as it is now: title, type, priority, labels and description. Do this before you update it.",
+  description: "Read this chat's GitHub issue as it is now: title, type, priority, labels, description and comments. Do this before you update it.",
   input: z.object({}),
   async execute(_input, { agent }) {
     const { repo, number } = issueOf(agent);
-    const current = await readCard(repo, number, null);
+    const [current, comments] = await Promise.all([readCard(repo, number, null), readCommentsForAgent(repo, number)]);
     seen.set(agent.id, current);
-    return { text: asText(current) };
+    return { text: [asText(current), comments].filter(Boolean).join("\n\n---\n\n") };
   },
 });
 

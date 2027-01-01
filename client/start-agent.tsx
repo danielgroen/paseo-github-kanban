@@ -2,10 +2,11 @@ import type { PaseoAgentConfig, PaseoApi } from "./paseo-types";
 import { useAgent, usePaseo, useRpc, useSettings } from "@getpaseo/plugin/client";
 import { Icon, TextInput, useToast } from "@getpaseo/plugin/client/react-native";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { type ReactNode, type RefObject, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { boardSettings, type Card, updateCardRpc } from "../shared/board";
+import { boardSettings, type Card, listCommentsRpc, updateCardRpc } from "../shared/board";
 import { CHECK_TOOL, discussInstructions } from "../shared/chats";
+import { commentsForAgent } from "../shared/comments";
 import { type AgentConfig, startAgent } from "../shared/start-agent";
 import { runAtLabel, schedulePresets } from "../shared/time";
 import { Button, errorMessage, GREEN, IconButton, inputStyle, ScheduleBadge, type Theme } from "./controls";
@@ -20,7 +21,7 @@ const NOW = "now";
 
 export function buildPrompt(card: Card, repo: string): string {
   return `Work on GitHub issue #${card.number} in ${repo}: ${card.title}
-The issue is attached.
+The issue is attached, with its comments from GitHub if there are any. Take those into account; where they differ from the description, the latest comment counts.
 
 If the issue has a task list, keep it up to date: tick off each item with ${CHECK_TOOL} as soon as it is done. Without that tool, change "- [ ]" to "- [x]" with gh and leave the rest of the issue as it is.
 
@@ -204,7 +205,7 @@ export function useChatField({
   waiting: boolean;
   onStarted(agentId: string): void;
   onShow(): void;
-}): { status: ReactNode; field: ReactNode; menu: ReactNode; typed: boolean } {
+}): { status: ReactNode; field: ReactNode; folded: ReactNode; menu: ReactNode; typed: boolean } {
   const paseo = usePaseo();
   const toast = useToast();
   const menu = useMenu(rootRef);
@@ -213,15 +214,20 @@ export function useChatField({
   const [message, setMessage] = useUnsent(card.key);
   const [opened, setOpened] = useState(message !== "");
   const folded = slim && !opened;
+  // Only the tap that opens it brings up the keyboard, not coming back to it later.
+  const tapped = useRef(false);
+  useEffect(() => void (tapped.current = false));
   const images = useAttachments(active, toast.error);
   const sent = () => {
     setMessage("");
     images.clear();
     setOpened(false);
   };
+  const listComments = useRpc(listCommentsRpc);
   const start = useMutation({
-    mutationFn: (config: AgentConfig) =>
+    mutationFn: async (config: AgentConfig) =>
       startAgent(paseo, {
+        comments: commentsForAgent((await listComments({ repo: card.repo.nameWithOwner, number: card.number })).comments),
         card,
         project: card.project,
         config: { ...config, systemPrompt: discussInstructions({ repo: card.repo.nameWithOwner, number: card.number }) },
@@ -255,18 +261,22 @@ export function useChatField({
   };
 
   const status = agentId || waiting ? <ChatStatus theme={theme} agentId={agentId} onShow={onShow} /> : null;
-  const field = folded ? (
+  const line = (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel="Write a message"
-      onPress={() => setOpened(true)}
+      onPress={() => {
+        tapped.current = true;
+        setOpened(true);
+      }}
       style={{ justifyContent: "center", minHeight: 44, paddingHorizontal: 14, borderRadius: 10, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface1 }}
     >
       <Text style={{ color: theme.colors.foregroundMuted, fontSize: 14 }} numberOfLines={1}>
         {message.trim() || "Ask or change…"}
       </Text>
     </Pressable>
-  ) : (
+  );
+  const field = folded ? line : (
     <View>
       <View style={{ gap: 8, padding: 8, borderRadius: 14, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface1 }}>
         {images.images.length > 0 ? (
@@ -281,7 +291,7 @@ export function useChatField({
           editable={!pending}
           multiline
           // On a phone the keyboard would cover the card, unless you tapped the field.
-          autoFocus={(focus && !compact) || opened}
+          autoFocus={(focus && !compact) || tapped.current}
           placeholder="Ask a question, or say what should change"
           placeholderTextColor={theme.colors.foregroundMuted}
           onKeyPress={(event) => {
@@ -312,6 +322,8 @@ export function useChatField({
   return {
     status,
     field,
+    // The field's stand-in on a tab you aren't on: two real ones would take each other's focus.
+    folded: line,
     menu: choiceMenu(theme, menu, agentChoices(picker)),
     typed: message.trim() !== "",
   };
@@ -325,6 +337,7 @@ export function useBuild({
   rootRef,
   writing,
   built,
+  small,
   onStarted,
   onShow,
 }: {
@@ -336,13 +349,16 @@ export function useBuild({
   writing: boolean;
   // There is a build already: the button then goes there.
   built: boolean;
+  // Beside the tabs, with the options below them. A build has a tab there, so nothing leads to it.
+  small: boolean;
   onStarted(agentId: string): void;
   onShow(): void;
-}): { button: ReactNode; menu: ReactNode; typed: boolean; open: boolean } {
+}): { button: ReactNode; options: ReactNode; menu: ReactNode; typed: boolean; openOptions(): void } {
   const paseo = usePaseo();
   const toast = useToast();
   const menu = useMenu(rootRef);
   const readCard = useRpc(updateCardRpc);
+  const listComments = useRpc(listCommentsRpc);
   const picker = useAgentPicker(card.project.projectRootPath);
   const repo = card.repo.nameWithOwner;
   const [open, setOpen] = useState(false);
@@ -362,8 +378,8 @@ export function useBuild({
     mutationFn: async (config: AgentConfig) => {
       // The discussion may have changed the issue a moment ago, and the builder only
       // knows what it is given. Without a change, this answers with the card as it is.
-      const latest = await readCard({ repo, boardId, number: card.number });
-      return startAgent(paseo, { card: latest, project: card.project, config, prompt: promptFor(latest), goal: "build" });
+      const [latest, { comments }] = await Promise.all([readCard({ repo, boardId, number: card.number }), listComments({ repo, number: card.number })]);
+      return startAgent(paseo, { card: latest, comments: commentsForAgent(comments), project: card.project, config, prompt: promptFor(latest), goal: "build" });
     },
     onSuccess: (agentId) => {
       picker.remember();
@@ -400,37 +416,44 @@ export function useBuild({
   // With the options open, the button always starts what they say.
   const show = built && !open && !pending;
   const label = show ? "Go to build" : pending ? "Starting…" : open && later ? "Schedule build" : built ? "Start another build" : "Start build";
+  const shortLabel = pending ? "Starting…" : open && later ? "Schedule" : "Start build";
   const off = !show && !ready;
+  const openOptions = () => {
+    setPresets(schedulePresets());
+    setWhen(NOW);
+    setOpen(true);
+  };
 
-  const button = (
-    <View style={{ gap: 10 }}>
-      <View style={{ flexDirection: "row", gap: 1, borderRadius: 10, overflow: "hidden", opacity: off ? 0.5 : 1 }}>
+  const button =
+    small && show ? null : (
+      <View style={{ flexDirection: "row", gap: 1, borderRadius: small ? 8 : 10, overflow: "hidden", opacity: off ? 0.5 : 1 }}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={label}
           accessibilityState={{ disabled: off }}
           disabled={off}
           onPress={show ? onShow : run}
-          style={({ pressed }) => ({ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 13, backgroundColor: GREEN, opacity: pressed ? 0.8 : 1 })}
+          style={({ pressed }) => ({ ...(small ? { minHeight: 40, paddingHorizontal: 12, gap: 6 } : { flex: 1, paddingVertical: 13, gap: 8 }), flexDirection: "row", alignItems: "center", justifyContent: "center", backgroundColor: GREEN, opacity: pressed ? 0.8 : 1 })}
         >
-          <Icon name={show ? "ArrowRight" : open && later ? "Clock" : "Hammer"} size={16} color="#ffffff" />
-          <Text style={{ color: "#ffffff", fontSize: 15, fontWeight: "600" }}>{label}</Text>
+          <Icon name={show ? "ArrowRight" : open && later ? "Clock" : "Hammer"} size={small ? 14 : 16} color="#ffffff" />
+          <Text style={{ color: "#ffffff", fontSize: small ? 13 : 15, fontWeight: "600" }}>{small ? shortLabel : label}</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={open ? "Hide the build options" : "Build options"}
           accessibilityState={{ expanded: open }}
           disabled={pending}
-          onPress={() => {
-            setPresets(schedulePresets());
-            setWhen(NOW);
-            setOpen(!open);
-          }}
-          style={({ pressed }) => ({ width: 48, alignItems: "center", justifyContent: "center", backgroundColor: GREEN, opacity: pressed ? 0.8 : 1 })}
+          onPress={() => (open ? setOpen(false) : openOptions())}
+          style={({ pressed }) => ({ width: small ? 40 : 48, alignItems: "center", justifyContent: "center", backgroundColor: GREEN, opacity: pressed ? 0.8 : 1 })}
         >
           <Icon name={open ? "ChevronUp" : "ChevronDown"} size={16} color="#ffffff" />
         </Pressable>
       </View>
+    );
+  // Agents still loading are worth a line beside the button, but not one that pushes the tabs' content down.
+  const agents = open || (!picker.agent && !(small && (picker.query.isPending || picker.query.data?.loading)));
+  const options = scheduled || agents ? (
+    <View style={{ gap: 10 }}>
       {scheduled ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <View style={{ flex: 1, minWidth: 0 }}>
@@ -445,7 +468,7 @@ export function useBuild({
           />
         </View>
       ) : null}
-      {open || !picker.agent ? (
+      {agents ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
           <AgentButtons theme={theme} picker={picker} onOpen={menu.open} />
           {open ? <MenuButton theme={theme} icon="Clock" label={later?.label ?? "Now"} accessibilityLabel="When" active={!!later} onOpen={(button) => menu.open("when", button)} /> : null}
@@ -483,10 +506,10 @@ export function useBuild({
         </>
       ) : null}
     </View>
-  );
+  ) : null;
   const choices: Choices = {
     ...agentChoices(picker),
     when: { options: [{ value: NOW, label: "Now" }, ...presets.map((p) => ({ value: p.at, label: p.label }))], selected: when, onSelect: setWhen },
   };
-  return { button, menu: choiceMenu(theme, menu, choices), typed: extra.trim() !== "", open };
+  return { button, options, menu: choiceMenu(theme, menu, choices), typed: extra.trim() !== "", openOptions };
 }

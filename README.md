@@ -72,11 +72,17 @@ Click a card to open it. It has the tabs **Details**, **Chat** and, once somethi
 
 The pencil at the top edits the title and description. Next to it you can open the issue on GitHub, and the three dots have **Copy link** and **Archive**.
 
-On a phone a card is a screen of its own: Paseo's back button goes to the board, and **Open on GitHub** is under the three dots. An edit you didn't save is still there when you return.
+On a phone a card is a screen of its own: Paseo's back button goes to the board, and **Open on GitHub** is under the three dots. An edit you didn't save is still there when you return. Swipe between the tabs, or tap them. The title scrolls along with the description and then shows in the bar at the top.
 
 When a pull request will close the issue, the card view shows it with its checks. **Merge pull request** merges it, after a confirmation and with the merge method you last used in that repo. The button is off while GitHub wouldn't allow the merge, with the reason next to it. **View changes** opens the diff on GitHub.
 
 Escape closes the card, or the menu in front of it, and leaves a working agent alone. You can change the key in Paseo under **Settings → Shortcuts**. A message you didn't send is still there when you open the card again.
+
+## Comments
+
+Below the description are the comments from GitHub, refreshed every minute while the card is open. **Add a comment** posts one on GitHub under your own account. It is apart from the message field, which only goes to the agent.
+
+Agents get the comments too: when a chat or a build starts, and each time a chat reads the issue. Where a comment and the description differ, a builder follows the latest comment. A comment written during a build doesn't reach it. In a public repo anyone can comment, so agents only get comments from people with access to it; the card shows the others with a note.
 
 ## List view
 
@@ -96,13 +102,13 @@ The agent runs in the project's own checkout, without a worktree, and can't chan
 
 ## Building an issue
 
-Press **Start build**, the green button next to the issue (below the fields on a narrow screen). The plugin:
+Press **Start build**, the green button next to the issue (beside the tabs on a narrow screen). The plugin:
 
 1. Creates a workspace on a new worktree branched from the project.
-2. Starts the agent there with the latest version of the issue attached.
+2. Starts the agent there with the latest version of the issue and its comments attached.
 3. Moves the card to **In progress** and opens the **Build** tab with the agent's chat.
 
-It uses the agent you started last. The arrow beside the button has the options: the agent, its thinking level, the time, something to add, and the **Standard text** that goes along. Once there is a build, the button goes to it, and the options let you start another. The tab also shows chats on the branch of a pull request that closes the issue.
+It uses the agent you started last. The arrow beside the button has the options: the agent, its thinking level, the time, something to add, and the **Standard text** that goes along. Once there is a build, the button goes to it, and the options let you start another. On a narrow screen the **Build** tab takes its place, and **Start another build** is under the three dots. The tab also shows chats on the branch of a pull request that closes the issue.
 
 The first message tells the agent to tick off the issue's tasks as it finishes them, and to say in the pull request what is still open. It has a tool for that which changes nothing else in the issue, if it accepts tools from Paseo plugins; otherwise it uses `gh`.
 

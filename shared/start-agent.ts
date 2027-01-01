@@ -71,6 +71,7 @@ export async function startAgent<Workspace, Config extends AgentConfig>(
     config,
     prompt,
     goal,
+    comments = "",
     images = [],
   }: {
     card: Card;
@@ -78,6 +79,8 @@ export async function startAgent<Workspace, Config extends AgentConfig>(
     config: Config;
     prompt: string;
     goal: AgentGoal;
+    // From commentsForAgent: the attachment of an issue has no place of its own for them.
+    comments?: string;
     images?: AgentImages;
   },
 ): Promise<string> {
@@ -105,7 +108,7 @@ export async function startAgent<Workspace, Config extends AgentConfig>(
           number: card.number,
           title: card.title,
           url: card.url,
-          body: card.body,
+          body: [card.body, comments].filter(Boolean).join("\n\n---\n\n"),
         },
       ],
     });
