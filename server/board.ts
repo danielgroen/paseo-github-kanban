@@ -2,7 +2,6 @@ import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
 import type {
   archiveCardRpc,
   Card,
-  createCardRpc,
   Fields,
   listBoardsRpc,
   loadBoardRpc,
@@ -11,6 +10,7 @@ import type {
   updateCardRpc,
 } from "../shared/board";
 import { ARCHIVED_LABEL, type ColumnId, columnFor, KANBAN_LABELS, labelChanges, statusForColumn } from "../shared/columns";
+import type { Draft } from "../shared/draft";
 import { editFlags } from "../shared/edit";
 import { openBoards, type RawProject } from "../shared/projects";
 import { setTask } from "../shared/tasks";
@@ -294,29 +294,43 @@ async function setStatus(issue: RawIssue, boardId: string, fieldId: string, opti
 }
 
 export async function createCard(
-  { repo, boardId, title, body, type, priority }: RpcInput<typeof createCardRpc>,
-): Promise<RpcOutput<typeof createCardRpc>> {
+  { repo, boardId, title, body, labels }: { repo: string; boardId: string | null; title: string; body: string; labels: string[] },
+): Promise<Card> {
   const url = await gh([
-    "issue", "create", "--repo", repo, `--title=${title}`, `--body=${body}`, ...(type ? [`--type=${type}`] : []),
+    "issue", "create", "--repo", repo, `--title=${title}`, `--body=${body}`, ...labels.map((label) => `--label=${label}`),
   ]);
   const match = url.trim().match(/\/(\d+)\/?$/);
   if (!match) throw new Error(`Could not parse issue number from GitHub CLI output: ${url.trim()}`);
   const number = Number(match[1]);
 
   // The issue exists now. Failing here would invite a second try and a duplicate,
-  // so a missing priority or status shows on the card instead.
-  const { issue, fields } = await readIssue(repo, number, boardId);
-  await Promise.allSettled([
-    priority ? setPriority(issue, fields, priority) : null,
-    boardId
-      ? readStatusField(boardId).then((field) => {
-          const option = statusForColumn(field.options, "todo");
-          // Without a To do option it still belongs on the board.
-          return option ? setStatus(issue, boardId, field.id, option.id) : addToBoard(issue, boardId).then(() => {});
-        })
-      : null,
-  ]);
+  // so a missing status shows on the card instead.
+  if (boardId) {
+    const { issue } = await readIssue(repo, number, boardId);
+    await readStatusField(boardId)
+      .then(async (field) => {
+        const option = statusForColumn(field.options, "todo");
+        // Without a To do option it still belongs on the board.
+        await (option ? setStatus(issue, boardId, field.id, option.id) : addToBoard(issue, boardId));
+      })
+      .catch(() => {});
+  }
   return readCard(repo, number, boardId);
+}
+
+// Puts the agent's text on a new issue. What you changed in the meantime stays yours.
+export async function saveDraft(
+  { repo, number, from, draft }: { repo: string; number: number; from: { title: string; body: string }; draft: Draft },
+): Promise<void> {
+  const { issue, fields } = await readIssue(repo, number, null);
+  const edits = draft.labels.map((label) => `--add-label=${label}`);
+  const untouched = issue.title === from.title && issue.body.replaceAll("\r\n", "\n").trim() === from.body.trim();
+  if (untouched) edits.push(`--title=${draft.title}`, `--body=${draft.body}`);
+  if (draft.type && !issue.issueType) edits.push(`--type=${draft.type}`);
+  if (edits.length > 0) await gh(["issue", "edit", String(number), "--repo", repo, ...edits]);
+  if (draft.priority && !issue.issueFieldValues.nodes.some((value) => isPriority(value.field?.name))) {
+    await setPriority(issue, fields, draft.priority);
+  }
 }
 
 export async function updateCard(

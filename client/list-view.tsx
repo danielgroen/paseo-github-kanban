@@ -1,9 +1,10 @@
 import { ScrollView } from "@getpaseo/plugin/client/react-native";
 import { Pressable, Text, View } from "react-native";
-import { COLUMNS, type ColumnId, type Schedule } from "../shared/board";
+import { COLUMNS, type ColumnId, type DraftStatus, type Schedule } from "../shared/board";
 import { timeAgo } from "../shared/time";
 import {
   ColumnHeading,
+  DraftBadge,
   IconButton,
   LabelPill,
   LANE_COLOR,
@@ -24,6 +25,7 @@ export function ListView({
   compact,
   byColumn,
   schedules,
+  drafts,
   openKey,
   onOpen,
   onStartAgent,
@@ -34,6 +36,7 @@ export function ListView({
   compact: boolean;
   byColumn: Map<ColumnId, BoardCard[]>;
   schedules: Map<string, Schedule>;
+  drafts: Map<string, DraftStatus>;
   openKey: string | null;
   onOpen(key: string): void;
   onStartAgent(key: string): void;
@@ -79,6 +82,7 @@ export function ListView({
                     card={card}
                     compact={compact}
                     schedule={schedules.get(card.key)}
+                    draft={drafts.get(card.key)}
                     first={index === 0}
                     open={card.key === openKey}
                     onPress={() => onOpen(card.key)}
@@ -100,6 +104,7 @@ function ListRow({
   card,
   compact,
   schedule,
+  draft,
   first,
   open,
   onPress,
@@ -110,6 +115,7 @@ function ListRow({
   card: BoardCard;
   compact: boolean;
   schedule?: Schedule;
+  draft?: DraftStatus;
   first: boolean;
   open: boolean;
   onPress(): void;
@@ -152,6 +158,7 @@ function ListRow({
             </Text>
             <TaskProgress theme={theme} body={card.body} />
             {schedule ? <ScheduleBadge theme={theme} schedule={schedule} /> : null}
+            {draft ? <DraftBadge theme={theme} draft={draft} /> : null}
           </View>
         </View>
       ) : (
@@ -168,6 +175,7 @@ function ListRow({
             ))}
             {card.labels.length > 2 ? <Text style={muted}>+{card.labels.length - 2}</Text> : null}
           </View>
+          {draft ? <DraftBadge theme={theme} draft={draft} /> : null}
           {schedule ? <ScheduleBadge theme={theme} schedule={schedule} /> : null}
           {card.assignees.length > 0 ? (
             <Text style={muted} numberOfLines={1}>

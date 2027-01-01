@@ -3,9 +3,9 @@ import { copyText, ScrollView, TextInput, useToast } from "@getpaseo/plugin/clie
 import { SettingsCard, SettingsSelect } from "@getpaseo/plugin/client/ui";
 import { type ReactNode, useRef, useState } from "react";
 import { KeyboardAvoidingView, Pressable, Text, View } from "react-native";
-import { type CardPatch, COLUMNS, type ColumnId, type Fields, type Option, type Schedule } from "../shared/board";
+import { type CardPatch, COLUMNS, type ColumnId, type DraftStatus, type Fields, type Option, type Schedule } from "../shared/board";
 import { timeAgo } from "../shared/time";
-import { Button, IconButton, inputStyle, LabelPill, ScheduleBadge, TaskProgress, type Theme } from "./controls";
+import { Button, DraftBadge, IconButton, inputStyle, LabelPill, ScheduleBadge, TaskProgress, type Theme } from "./controls";
 import { IssueBody } from "./issue-body";
 import { IssueChats, useIssueChats } from "./issue-chats";
 import { PullRequests, usePulls } from "./pull-request";
@@ -31,6 +31,7 @@ export function CardDetail({
   boardId,
   startAgent,
   schedule,
+  draft: writing,
   saving,
   onClose,
   onMove,
@@ -50,6 +51,8 @@ export function CardDetail({
   // Opened to start an agent: the chat field is ready to type in.
   startAgent: boolean;
   schedule?: Schedule;
+  // Set while an agent writes up this new issue, or when that failed.
+  draft?: DraftStatus;
   // A change is on its way to GitHub.
   saving: boolean;
   onClose(): void;
@@ -266,6 +269,7 @@ export function CardDetail({
           <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13 }}>#{card.number}</Text>
           <RepoTag theme={theme} project={card.project} name={repoName(card)} />
           <TaskProgress theme={theme} body={card.body} />
+          {writing ? <DraftBadge theme={theme} draft={writing} /> : null}
           <View style={{ flex: 1 }} />
           {!draft ? (
             <IconButton
@@ -346,7 +350,7 @@ function Field({ theme, label, children }: { theme: Theme; label: string; childr
 }
 
 // A type or priority. Hidden when the repo has none to choose from.
-export function OptionSelect({
+function OptionSelect({
   label,
   options,
   value,

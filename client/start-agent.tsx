@@ -10,7 +10,7 @@ import { type AgentConfig, startAgent } from "../shared/start-agent";
 import { runAtLabel, schedulePresets } from "../shared/time";
 import { Button, errorMessage, IconButton, inputStyle, ScheduleBadge, type Theme } from "./controls";
 import { MenuButton } from "./filter-bar";
-import { canAttachImages, ImageThumbs, useImages } from "./images";
+import { AttachmentThumbs, canAttach, useAttachments } from "./images";
 import { Menu, useMenu } from "./menu";
 import { type BoardCard, cardRef, useScheduleActions, useSchedules } from "./use-boards";
 import { isWeb } from "./web";
@@ -193,7 +193,7 @@ export function useAgentComposer({
   const [showStandard, setShowStandard] = useState(false);
   const [message, setMessage] = useState("");
   const prompt = [standard.trim(), message.trim()].filter(Boolean).join("\n\n");
-  const images = useImages(open && !hidden, toast.error);
+  const images = useAttachments(open && !hidden, toast.error);
   const scheduled = useSchedules().get(card.key);
   const schedules = useScheduleActions((error) => toast.error(`Couldn't update the schedule: ${errorMessage(error)}`));
   // Fixed when the view opens, so "In 1 hour" doesn't drift while you type.
@@ -297,7 +297,7 @@ export function useAgentComposer({
           ) : null}
           {images.images.length > 0 ? (
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, padding: 6 }}>
-              <ImageThumbs theme={theme} images={images} />
+              <AttachmentThumbs theme={theme} attachments={images} />
             </View>
           ) : null}
           <TextInput
@@ -323,7 +323,7 @@ export function useAgentComposer({
             ]}
           />
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-            {canAttachImages ? (
+            {canAttach ? (
               <IconButton theme={theme} icon="ImagePlus" size={16} accessibilityLabel="Add images" onPress={images.pick} />
             ) : null}
             {agent ? (

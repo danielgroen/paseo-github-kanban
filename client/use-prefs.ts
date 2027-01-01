@@ -4,7 +4,7 @@ import { boardSettings } from "../shared/board";
 import { NO_FILTERS } from "../shared/filters";
 
 type Saved = Extract<ReturnType<typeof useSettings<(typeof boardSettings)["schema"]>>, { status: "ready" }>["values"];
-export type Prefs = Pick<Saved, "view" | "sort" | "filters" | "board">;
+export type Prefs = Pick<Saved, "view" | "sort" | "filters" | "board" | "project">;
 
 const SAVE_DELAY = 600;
 
@@ -37,6 +37,7 @@ export function usePrefs(): { prefs: Prefs; ready: boolean; update(patch: Partia
       sort: changed.sort ?? saved?.sort ?? { by: "priority", reverse: false },
       filters: changed.filters ?? saved?.filters ?? NO_FILTERS,
       board: changed.board !== undefined ? changed.board : (saved?.board ?? null),
+      project: changed.project ?? saved?.project ?? null,
     },
     update(patch) {
       setChanged((current) => ({ ...current, ...patch }));

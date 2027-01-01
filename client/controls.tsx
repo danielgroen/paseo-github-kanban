@@ -2,7 +2,7 @@ import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { type ReactNode, useMemo } from "react";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import { Pressable, Text, View } from "react-native";
-import type { Card, ColumnId, Schedule } from "../shared/board";
+import type { Card, ColumnId, DraftStatus, Schedule } from "../shared/board";
 import { taskProgress } from "../shared/tasks";
 import { runAtLabel } from "../shared/time";
 
@@ -199,6 +199,19 @@ export function ScheduleBadge({ theme, schedule, long }: { theme: Theme; schedul
       <Icon name={schedule.error ? "TriangleAlert" : "Clock"} size={12} color={color} />
       <Text style={{ flexShrink: 1, color, fontSize: 12 }} numberOfLines={long ? 3 : 1}>
         {text}
+      </Text>
+    </View>
+  );
+}
+
+// A new issue an agent is still writing up, or why that failed.
+export function DraftBadge({ theme, draft, long }: { theme: Theme; draft: DraftStatus; long?: boolean }) {
+  const color = draft.error ? theme.colors.statusDanger : theme.colors.accent;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 }}>
+      <Icon name={draft.error ? "TriangleAlert" : "Sparkles"} size={12} color={color} />
+      <Text style={{ flexShrink: 1, color, fontSize: 12 }} numberOfLines={long ? 3 : 1}>
+        {draft.error ? (long ? `Saved as you typed it. Writing it up failed: ${draft.error}` : "Write-up failed") : "Being written up…"}
       </Text>
     </View>
   );

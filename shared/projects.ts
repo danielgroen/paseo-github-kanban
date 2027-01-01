@@ -11,3 +11,13 @@ export function openBoards(projects: readonly (RawProject | null)[], login: stri
   }
   return [...boards.values()].sort((a, b) => Number(a.owner !== null) - Number(b.owner !== null));
 }
+
+// The saved choice for "no GitHub project, use the kanban labels".
+export const LABELS = "labels";
+
+// Your saved GitHub project, or without a choice your only one; null uses the labels.
+export function pickBoard(boards: readonly GitHubBoard[], saved: string | null): string | null {
+  if (saved === LABELS) return null;
+  const own = boards.filter((board) => board.owner === null);
+  return (boards.find((board) => board.id === saved) ?? (own.length === 1 ? own[0] : null))?.id ?? null;
+}

@@ -40,7 +40,18 @@ In the card view, **Close issue** closes it as completed and the card moves to D
 
 To clear out Done, use the archive button on a done card or **Clear** in the Done column's heading.
 
-**New issue** creates an issue and asks which project it belongs to. Projects that share a GitHub repo appear once. The board refreshes every 5 minutes and when you press refresh.
+The board refreshes every 5 minutes and when you press refresh. The number next to **Kanban** in the sidebar is how many issues are in review, whatever the board is filtered on. It refreshes every 5 minutes too, also while the board is closed.
+
+## New issues
+
+**New issue**, or the **Create new issue** tile in To do, opens a chat window. Type your idea and press Enter:
+
+1. Your message becomes an issue right away, with its first line as the title, so nothing gets lost. You can type the next one immediately.
+2. The agent you last started reads the project's code and fills in the title, description, type, priority and labels. The card says **Being written up…** until it's done. Questions it has go at the end of the description.
+
+The agent runs hidden in the project's own checkout, without a worktree. It is told to only read, and Claude, Codex and OpenCode are also started in a mode that asks before writing or can't write. The plugin saves its answer, and only uses types, priorities and labels the repo has. If you edit the title or description in the meantime, your text stays. If the agent fails, or Paseo restarts halfway, the issue stays as you typed it.
+
+Under the field you pick the project, which is remembered, and optionally labels. Projects that share a GitHub repo appear once. In the browser and the desktop app you can also add or paste images and text files. Text files are added to the description. Images only go to the agent, which describes them, because GitHub has no API to upload them to an issue.
 
 ## Filters and sorting
 

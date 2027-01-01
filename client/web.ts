@@ -6,6 +6,8 @@ import { Platform } from "react-native";
 export interface WebFile {
   readonly name: string;
   readonly type: string;
+  readonly size: number;
+  text(): Promise<string>;
 }
 type KeyEvent = { key: string; defaultPrevented: boolean; preventDefault(): void };
 type PasteEvent = { clipboardData: { files: Iterable<WebFile> } | null; preventDefault(): void };

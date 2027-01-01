@@ -1,7 +1,7 @@
 import type { PaseoProject } from "./paseo-types";
 import { useRpc } from "@getpaseo/plugin/client";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import {
   archiveCardRpc,
   cancelScheduleRpc,
@@ -11,6 +11,7 @@ import {
   createScheduleRpc,
   type Fields,
   listBoardsRpc,
+  listDraftsRpc,
   listSchedulesRpc,
   loadBoardRpc,
   moveCardRpc,
@@ -49,7 +50,7 @@ export function cardRef(card: BoardCard): string {
 
 // One query per project, shared with the single-project view's cache.
 // Waits while `boardId` is undefined: the GitHub project to use isn't known yet.
-export function useBoards(projects: readonly PaseoProject[], boardId: string | null | undefined, refetchInterval: number) {
+export function useBoards(projects: readonly PaseoProject[], boardId: string | null | undefined, refetchInterval: number | false) {
   const loadBoard = useRpc(loadBoardRpc);
   const queries = useQueries({
     queries: projects.map((project) => ({
@@ -171,6 +172,27 @@ export function useArchiveCard(boardId: string | null, onError: (error: unknown)
       onError(error);
     },
   });
+}
+
+// New issues an agent is writing up, by card key. Loads the board again when one is done.
+export function useDrafts(boards: { repos: BoardRepo[] }) {
+  const listDrafts = useRpc(listDraftsRpc);
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: ["drafts"],
+    queryFn: () => listDrafts({}),
+    refetchInterval: (query) => (query.state.data?.drafts.some((d) => !d.error) ? 3_000 : false),
+  });
+  const drafts = useMemo(() => new Map((query.data?.drafts ?? []).map((d) => [`${d.repo}#${d.number}`, d])), [query.data]);
+  const previous = useRef(drafts);
+  useEffect(() => {
+    const done = [...previous.current].filter(([key, d]) => !d.error && !drafts.has(key)).map(([, d]) => d.repo);
+    previous.current = drafts;
+    for (const { project, repo } of boards.repos) {
+      if (done.includes(repo.nameWithOwner)) void queryClient.invalidateQueries({ queryKey: ["board", project.projectRootPath] });
+    }
+  }, [drafts]);
+  return drafts;
 }
 
 // Pending and failed scheduled starts, by card key.
