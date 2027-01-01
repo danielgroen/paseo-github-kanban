@@ -155,6 +155,9 @@ export function AgentPicker({ theme, picker }: { theme: Theme; picker: ReturnTyp
   );
 }
 
+// What you typed per issue and didn't send, so closing the card doesn't lose it.
+const unsent = new Map<string, string>();
+
 // The chat field at the bottom of an issue. Sending starts the agent and opens
 // the real conversation in Paseo. A hook, because the menu has to be drawn at
 // the root of the view: inside the panel it would be clipped.
@@ -184,14 +187,19 @@ export function useAgentComposer({
   const menu = useMenu(rootRef);
   const picker = useAgentPicker(card.project.projectRootPath);
   // A phone has little room, so there it starts as a single line.
-  const [open, setOpen] = useState(startOpen || !compact);
+  const [open, setOpen] = useState(startOpen || !compact || unsent.has(card.key));
   const [focus, setFocus] = useState(startOpen);
   const [goal, setGoal] = useState<AgentGoal>("build");
   // Your version of each goal's standard text, once you edit it.
   const [edited, setEdited] = useState<Partial<Record<AgentGoal, string>>>({});
   const standard = edited[goal] ?? agentPrompt(card, card.repo.nameWithOwner, goal);
   const [showStandard, setShowStandard] = useState(false);
-  const [message, setMessage] = useState("");
+  const [message, setText] = useState(unsent.get(card.key) ?? "");
+  const setMessage = (value: string) => {
+    if (value) unsent.set(card.key, value);
+    else unsent.delete(card.key);
+    setText(value);
+  };
   const prompt = [standard.trim(), message.trim()].filter(Boolean).join("\n\n");
   const images = useAttachments(open && !hidden, toast.error);
   const scheduled = useSchedules().get(card.key);
@@ -207,6 +215,7 @@ export function useAgentComposer({
     onSuccess: (agentId) => {
       picker.remember();
       if (scheduled) schedules.cancel.mutate(scheduled);
+      setMessage("");
       onStarted(agentId, goal);
     },
     onError: (error) => toast.error(`Couldn't start the agent: ${errorMessage(error)}`),

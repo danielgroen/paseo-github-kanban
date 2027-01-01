@@ -9,7 +9,7 @@ export interface WebFile {
   readonly size: number;
   text(): Promise<string>;
 }
-type KeyEvent = { key: string; defaultPrevented: boolean; preventDefault(): void };
+type KeyEvent = { key: string; isComposing: boolean; defaultPrevented: boolean; preventDefault(): void; stopPropagation(): void };
 type PasteEvent = { clipboardData: { files: Iterable<WebFile> } | null; preventDefault(): void };
 declare const document: {
   createElement(tag: "input"): {
@@ -22,8 +22,8 @@ declare const document: {
   };
   addEventListener(type: "paste", listener: (event: PasteEvent) => void): void;
   removeEventListener(type: "paste", listener: (event: PasteEvent) => void): void;
-  addEventListener(type: "keydown", listener: (event: KeyEvent) => void): void;
-  removeEventListener(type: "keydown", listener: (event: KeyEvent) => void): void;
+  addEventListener(type: "keydown", listener: (event: KeyEvent) => void, capture: true): void;
+  removeEventListener(type: "keydown", listener: (event: KeyEvent) => void, capture: true): void;
   addEventListener(type: "dragenter" | "dragover" | "dragleave" | "drop", listener: (event: DragEvent) => void, capture: true): void;
   removeEventListener(type: "dragenter" | "dragover" | "dragleave" | "drop", listener: (event: DragEvent) => void, capture: true): void;
   querySelector(selector: string): unknown;
@@ -105,11 +105,13 @@ export function onDropFiles(onOver: (over: boolean) => void, onDrop: (files: Web
 }
 
 // Escape closes the newest listener only: a menu before the card behind it.
-// An open dialog of Paseo's own handles Escape itself.
+// An open dialog of Paseo's own handles Escape itself. Listens in the capture
+// phase, because a focused text field keeps its keys from reaching the document.
 const escapes: (() => void)[] = [];
 function handleEscape(event: KeyEvent) {
-  if (event.key !== "Escape" || event.defaultPrevented || document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
+  if (event.key !== "Escape" || event.isComposing || event.defaultPrevented || document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
   event.preventDefault();
+  event.stopPropagation();
   escapes.at(-1)?.();
 }
 
@@ -119,11 +121,11 @@ export function useEscape(handler: () => void, active = true) {
   useEffect(() => {
     if (!isWeb || !active) return;
     const listener = () => latest.current();
-    if (escapes.length === 0) document.addEventListener("keydown", handleEscape);
+    if (escapes.length === 0) document.addEventListener("keydown", handleEscape, true);
     escapes.push(listener);
     return () => {
       escapes.splice(escapes.indexOf(listener), 1);
-      if (escapes.length === 0) document.removeEventListener("keydown", handleEscape);
+      if (escapes.length === 0) document.removeEventListener("keydown", handleEscape, true);
     };
   }, [active]);
 }
