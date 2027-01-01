@@ -6,6 +6,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, type RefObject, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { boardSettings, type Card } from "../shared/board";
+import { type AgentGoal, READ_TOOL, UPDATE_TOOL } from "../shared/chats";
 import { type AgentConfig, startAgent } from "../shared/start-agent";
 import { runAtLabel, schedulePresets } from "../shared/time";
 import { Button, errorMessage, IconButton, inputStyle, ScheduleBadge, type Theme } from "./controls";
@@ -17,8 +18,6 @@ import { isWeb } from "./web";
 
 const NOW = "now";
 
-// "build" goes straight to a pull request; "discuss" talks the issue through first.
-export type AgentGoal = "build" | "discuss";
 const GOALS = [
   { id: "build", label: "Build", icon: "Hammer" },
   { id: "discuss", label: "Discuss", icon: "MessageCircle" },
@@ -29,9 +28,11 @@ export function agentPrompt(card: Card, repo: string, goal: AgentGoal = "build")
   if (goal === "discuss") {
     return `Let's discuss ${issue}
 
-Don't change anything yet. Read the issue and the code it touches, then tell me briefly whether it is still relevant, how you would approach it and what you need me to decide.
+You can read the issue and the project's files here, but not change files. Look at the code it touches, then tell me briefly whether it is still relevant, how you would approach it and what you need me to decide. If I ask something below, answer that instead.
 
-Wait for my go-ahead before you build anything. If we do build it, the pull request's description should include "Closes #${card.number}".`;
+The issue itself you can change: when I ask for it, read it with ${READ_TOOL} and save it with ${UPDATE_TOOL}. Keep what I didn't mention, and don't change it without being asked.
+
+Don't build anything in this chat. When we agree, I start a separate agent from the issue, and it only knows what the issue says.`;
   }
   return `Work on ${issue}
 
@@ -158,8 +159,8 @@ export function AgentPicker({ theme, picker }: { theme: Theme; picker: ReturnTyp
 // What you typed per issue and didn't send, so closing the card doesn't lose it.
 const unsent = new Map<string, string>();
 
-// The chat field at the bottom of an issue. Sending starts the agent and opens
-// the real conversation in Paseo. A hook, because the menu has to be drawn at
+// The chat field at the bottom of an issue. Sending starts the agent, and its
+// conversation takes the place of the field. A hook, because the menu has to be drawn at
 // the root of the view: inside the panel it would be clipped.
 export function useAgentComposer({
   theme,
@@ -211,7 +212,7 @@ export function useAgentComposer({
   const later = goal === "build" ? presets.find((p) => p.at === when) : undefined;
 
   const start = useMutation({
-    mutationFn: (config: AgentConfig) => startAgent(paseo, { card, project: card.project, config, prompt, images: images.images }),
+    mutationFn: (config: AgentConfig) => startAgent(paseo, { card, project: card.project, config, prompt, goal, images: images.images }),
     onSuccess: (agentId) => {
       picker.remember();
       if (scheduled) schedules.cancel.mutate(scheduled);

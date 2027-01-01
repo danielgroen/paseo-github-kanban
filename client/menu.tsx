@@ -3,7 +3,7 @@ import { type ReactNode, type RefObject, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { CheckBox, inputStyle, type Theme } from "./controls";
 import { measure } from "./drag";
-import { useEscape } from "./web";
+import { useEscape } from "./escape";
 
 export type MenuOption = { value: string; label: string; color?: string; icon?: ReactNode };
 export type OpenMenu = { id: string; x: number; y: number; rootWidth: number; rootHeight: number };

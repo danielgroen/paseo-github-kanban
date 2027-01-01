@@ -230,6 +230,11 @@ async function readIssue(repo: string, number: number, boardId: string | null) {
   return { issue: repository.issue, fields: repository };
 }
 
+export async function readIssueText(repo: string, number: number): Promise<{ title: string; body: string }> {
+  const { issue } = await readIssue(repo, number, null);
+  return { title: issue.title, body: issue.body };
+}
+
 async function readCard(repo: string, number: number, boardId: string | null): Promise<Card> {
   const { issue, fields } = await readIssue(repo, number, boardId);
   return toCard(issue, fields, boardId);
