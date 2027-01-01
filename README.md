@@ -30,7 +30,7 @@ Pick a board, which is a GitHub project (Projects v2), next to **Issues** at the
 | In review   | Open, with an open pull request that closes it, or a status like "In Review" |
 | Done        | Closed as completed |
 
-The list has your own projects, those of your organizations, and those linked to a repo you work on. If you own one open project, the board starts with it. Switching clears the filters. Only issues of your projects in Paseo can be shown; the line below the title says how many of their open issues are not on the board. Moving a card sets its Status, and a new issue is added to the board. To drop cards on **In review**, the Status field needs an "In Review" option.
+The list has your own projects, those of your organizations, and those linked to a repo you work on. If you own one open project, the board starts with it. Switching clears the filters. Only issues of your projects in Paseo can be shown; the line below the title, which a phone leaves out, says how many of their open issues are not on the board. Moving a card sets its Status, and a new issue is added to the board. To drop cards on **In review**, the Status field needs an "In Review" option.
 
 Without a board, or when you pick **All issues, by kanban label**, every issue is shown and the labels `kanban:in-progress` and `kanban:in-review` decide the column.
 
@@ -44,7 +44,7 @@ The board refreshes every 5 minutes, when you come back to it and when you press
 
 ## New issues
 
-**New issue**, or the **Create new issue** tile below the To do cards, opens a chat window. Pick the project, type your idea and press Enter:
+**New issue**, or the **Create new issue** tile below the To do cards (not on a phone), opens a chat window. Pick the project, type your idea and press Enter:
 
 1. Your message becomes an issue right away, with its first line as the title, so nothing gets lost. The window turns into the issue's card.
 2. The agent you last started reads the project's code and fills in the title, description, type, priority and labels. Until then the card says **Being written up…**.
@@ -68,7 +68,7 @@ A card in review with tasks that aren't ticked off shows its count in orange.
 
 ## Card view
 
-Click a card to open it. It has the tabs **Details**, **Chat** and, once something is being built, **Build**. The description is shown as Markdown, and task-list items can be ticked. The status, priority, type and labels are next to it, where you can change them, along with the project, board, assignees and dates. On a narrow screen they are buttons below the title. If someone changed a task on GitHub in the meantime, the plugin asks you to refresh instead of overwriting it.
+Click a card to open it. It has the tabs **Details**, **Chat** and, once something is being built, **Build**. The description is shown as Markdown, and task-list items can be ticked. The status, priority, type and labels are next to it, where you can change them, along with the project, board, assignees and dates. On a narrow screen they are a row of buttons below the title, which scrolls sideways. If someone changed a task on GitHub in the meantime, the plugin asks you to refresh instead of overwriting it.
 
 The pencil at the top edits the title and description. Next to it you can open the issue on GitHub, and the three dots have **Copy link** and **Archive**.
 
@@ -84,7 +84,7 @@ Escape closes the card, or the menu in front of it, and leaves a working agent a
 
 ## Chatting about an issue
 
-To see the board first when you open Paseo, switch on **Open Kanban when Paseo starts** in the plugin's settings.
+To see the board first when you open Paseo, switch on **Open Kanban when Paseo starts** in the plugin's settings. A phone app does it when it starts, not when you return to it.
 
 Type in the field below the issue. The agent starts with your first message, not before. It reads the issue and the code, and saves what you decide in the issue's title or description by itself. That matters, because the agent that builds only sees the issue, not the chat. The card stays where it is.
 

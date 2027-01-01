@@ -11,6 +11,8 @@
 - The keyboard is measured against the screen. A browser lays it over the page and does nothing else; in the phone apps
   Paseo's own chat moves up by itself, so there the plugin must not do it a second time.
 - Filters, sorting, fields and the choice of view are under two buttons, Filter and View. Only filters that are on show.
+- The phone apps have no blur for plugins, so menus are solid there.
+- No count of issues and no tile for a new one: each took a line from the cards, and + is always in view.
 - A git project is called a project and a GitHub project a board, as both being "project" was confusing.
 
 ## 2027-01-01: who builds ticks off the tasks

@@ -1,9 +1,10 @@
 import { Icon, ScrollView } from "@getpaseo/plugin/client/react-native";
-import { type ReactNode, type RefObject, useContext, useState } from "react";
+import { type ReactNode, type RefObject, useContext, useEffect, useRef, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { CheckBox, inputStyle, type Theme, Touch } from "./controls";
 import { measure } from "./drag";
 import { useEscape } from "./escape";
+import { isWeb, onPressBeside } from "./web";
 
 export type MenuOption = {
   value: string;
@@ -23,8 +24,10 @@ const WIDTH = 260;
 const MARGIN = 12;
 const MAX_HEIGHT = 520;
 const FILL = { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 } as const;
-// Web only, so React Native's types don't know it; elsewhere it does nothing.
-const BLUR = { backdropFilter: "blur(6px)" } as object;
+// Web only, so React Native's types don't know it. The phone apps have no blur.
+const BLUR = { backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)" } as object;
+// How far a finger moves before it's a swipe and no longer a tap.
+const SWIPE = 16;
 
 // Where a menu under `button` goes, in the coordinates of the surface.
 export async function anchorBelow(id: string, button: View | null, root: View | null): Promise<OpenMenu | null> {
@@ -78,6 +81,11 @@ export function Menu({
   const [query, setQuery] = useState("");
   useEscape(onClose);
   const touch = useContext(Touch);
+  const rootRef = useRef<View>(null);
+  const latest = useRef(onClose);
+  latest.current = onClose;
+  useEffect(() => onPressBeside(rootRef.current, () => latest.current()), []);
+  const startedAt = useRef({ x: 0, y: 0 });
   const row = touch ? 44 : 33;
   const shown = options.filter((option) => option.label.toLowerCase().includes(query.trim().toLowerCase()));
   // Room for every option, plus the search field and "Show all".
@@ -85,8 +93,23 @@ export function Menu({
   const wanted = Math.min(MAX_HEIGHT, (options.length + (back ? 1 : 0)) * row + options.filter((option) => option.line).length * 9 + (options.length > 8 ? 44 : 0) + (onClear ? 44 : 0) + 12);
   const top = Math.max(MARGIN, Math.min(menu.y, menu.rootHeight - MARGIN - wanted));
   return (
-    <View style={{ ...FILL, zIndex: 20 }}>
-      <Pressable accessibilityLabel="Close the menu" onPress={onClose} style={FILL} />
+    <View ref={rootRef} style={{ ...FILL, zIndex: 20 }}>
+      <Pressable
+        accessibilityLabel="Close the menu"
+        onPress={onClose}
+        // A browser would pass a tap on to the card below if the menu were gone by then, so
+        // there it waits for the press, or for a swipe. An app can close at the first touch.
+        onTouchStart={({ nativeEvent }) => {
+          if (!isWeb) return onClose();
+          const { pageX, pageY } = nativeEvent.touches[0];
+          startedAt.current = { x: pageX, y: pageY };
+        }}
+        onTouchMove={({ nativeEvent }) => {
+          const { pageX, pageY } = nativeEvent.touches[0];
+          if (Math.hypot(pageX - startedAt.current.x, pageY - startedAt.current.y) > SWIPE) onClose();
+        }}
+        style={FILL}
+      />
       <View
         style={{
           position: "absolute",
@@ -101,9 +124,9 @@ export function Menu({
           boxShadow: "0 8px 24px rgba(0, 0, 0, 0.2)",
         }}
       >
-        {/* See-through, so the cards below stay partly visible while filtering. */}
+        {/* See-through where it can blur, so the cards below stay partly visible while filtering. */}
         <View style={[FILL, { borderRadius: 9 }, BLUR]} />
-        <View style={{ ...FILL, borderRadius: 9, backgroundColor: theme.colors.surface1, opacity: 0.75 }} />
+        <View style={{ ...FILL, borderRadius: 9, backgroundColor: theme.colors.surface1, opacity: isWeb ? 0.75 : 1 }} />
         {back ? (
           <Pressable
             accessibilityRole="button"
