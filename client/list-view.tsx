@@ -5,6 +5,7 @@ import type { FieldId } from "../shared/fields";
 import { timeAgo } from "../shared/time";
 import {
   ColumnHeading,
+  DoneMenuButton,
   DraftBadge,
   IconButton,
   LabelPill,
@@ -14,7 +15,6 @@ import {
   PriorityTag,
   ScheduleBadge,
   TaskProgress,
-  TextAction,
   type Theme,
   TypeTag,
 } from "./controls";
@@ -32,7 +32,7 @@ export function ListView({
   onOpen,
   onStartAgent,
   onArchive,
-  onClearDone,
+  onDoneMenu,
   onCreate,
   shows,
 }: {
@@ -45,7 +45,7 @@ export function ListView({
   onOpen(key: string): void;
   onStartAgent(key: string): void;
   onArchive(key: string): void;
-  onClearDone(): void;
+  onDoneMenu(button: View | null): void;
   onCreate?(): void;
   shows(field: FieldId): boolean;
 }) {
@@ -65,7 +65,7 @@ export function ListView({
               count={cards.length}
               trailing={
                 column.id === "done" && cards.length > 0 ? (
-                  <TextAction theme={theme} label="Clear" accessibilityLabel="Archive all done cards" onPress={onClearDone} />
+                  <DoneMenuButton theme={theme} onOpen={onDoneMenu} />
                 ) : null
               }
             />

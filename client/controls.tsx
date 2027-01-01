@@ -1,5 +1,5 @@
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useMemo, useRef } from "react";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import { Pressable, Text, View } from "react-native";
 import type { Card, ColumnId, DraftStatus, Schedule } from "../shared/board";
@@ -30,8 +30,8 @@ const githubColor = (name: string) => GITHUB_COLORS[name] ?? GITHUB_COLORS.GRAY;
 // drawing; the phone apps use the plain border.
 export function dashed(color: string, { radius = 10, opacity = 1 } = {}): object {
   if (!isWeb) return { borderRadius: radius, borderWidth: 1, borderStyle: "dashed", borderColor: color };
-  // Half of the stroke falls outside, which leaves 1.5 px.
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"><rect width="100%" height="100%" rx="${radius}" fill="none" stroke="${color}" stroke-opacity="${opacity}" stroke-width="3" stroke-dasharray="12 9"/></svg>`;
+  // Half of the stroke falls outside, which leaves 1 px.
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"><rect width="100%" height="100%" rx="${radius}" fill="none" stroke="${color}" stroke-opacity="${opacity}" stroke-width="2" stroke-dasharray="6 5"/></svg>`;
   return { borderRadius: radius, backgroundImage: `url("data:image/svg+xml,${encodeURIComponent(svg)}")` };
 }
 
@@ -313,7 +313,18 @@ export function IconButton({
   );
 }
 
-// Small text action for column headings ("Clear").
+// The three dots in the Done heading.
+export function DoneMenuButton({ theme, onOpen }: { theme: Theme; onOpen(button: View | null): void }) {
+  const ref = useRef<View>(null);
+  return (
+    // Taller than the heading's text, which would push this column down.
+    <View ref={ref} style={{ marginVertical: -4 }}>
+      <IconButton theme={theme} icon="Ellipsis" size={16} accessibilityLabel="More for Done" onPress={() => onOpen(ref.current)} />
+    </View>
+  );
+}
+
+// Small text action ("Clear filters").
 export function TextAction({ theme, label, accessibilityLabel, onPress }: { theme: Theme; label: string; accessibilityLabel: string; onPress(): void }) {
   return (
     <Pressable

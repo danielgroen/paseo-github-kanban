@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { KeyboardAvoidingView, Pressable, Text, View } from "react-native";
 import { type Card, createCardRpc, type DraftStatus } from "../shared/board";
-import { Button, dashed, DraftBadge, errorMessage, GREEN, IconButton, PriorityTag, type Theme, TypeTag } from "./controls";
+import { Button, dashed, DraftBadge, errorMessage, GREEN, IconButton, inputStyle, PriorityTag, type Theme, TypeTag } from "./controls";
 import { MenuButton } from "./filter-bar";
 import { AttachmentThumbs, canAttach, useAttachments } from "./images";
 import { Menu, type MenuOption, useMenu } from "./menu";
@@ -288,47 +288,66 @@ export function NewIssue({
   );
 }
 
-// The first step: every project as a tile with its icon.
+// The first step: every project as a tile with its icon. Typing narrows them down and Enter takes the first.
 function ProjectTiles({ theme, compact, targets, onPick }: { theme: Theme; compact: boolean; targets: BoardRepo[]; onPick(projectId: string): void }) {
+  const [query, setQuery] = useState("");
+  const wanted = query.trim().toLowerCase();
+  const shown = targets.filter(({ project, repo }) => `${project.projectDisplayName} ${repo.nameWithOwner}`.toLowerCase().includes(wanted));
   return (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 14, padding: compact ? 16 : 20 }}>
-      <Text style={{ color: theme.colors.foreground, fontSize: 18, fontWeight: "600" }}>Select project</Text>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-        {targets.map(({ project, repo }) => (
-          <Pressable
-            key={project.projectId}
-            accessibilityRole="button"
-            accessibilityLabel={`Select ${project.projectDisplayName}`}
-            onPress={() => onPick(project.projectId)}
-            style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
-              flexBasis: compact ? "46%" : "30%",
-              flexGrow: 1,
-              // A last row with room to spare doesn't stretch its tiles.
-              maxWidth: compact ? "48.5%" : "32.3%",
-              minWidth: 0,
-              alignItems: "center",
-              gap: 10,
-              paddingHorizontal: 10,
-              paddingVertical: 18,
-              borderRadius: 12,
-              borderWidth: 1,
-              borderColor: hovered ? theme.colors.accent : theme.colors.border,
-              backgroundColor: pressed || hovered ? theme.colors.surface2 : theme.colors.surface1,
-            })}
-          >
-            <RepoIcon project={project} name={project.projectDisplayName} size={36} />
-            <View style={{ maxWidth: "100%", alignItems: "center", gap: 2 }}>
-              <Text style={{ color: theme.colors.foreground, fontSize: 13, fontWeight: "500" }} numberOfLines={1}>
-                {project.projectDisplayName}
-              </Text>
-              <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11 }} numberOfLines={1}>
-                {repo.nameWithOwner}
-              </Text>
-            </View>
-          </Pressable>
-        ))}
+    <View style={{ flex: 1, minHeight: 0 }}>
+      <View style={{ gap: 14, paddingHorizontal: compact ? 16 : 20, paddingTop: compact ? 16 : 20 }}>
+        <Text style={{ color: theme.colors.foreground, fontSize: 18, fontWeight: "600" }}>Select project</Text>
+        <TextInput
+          accessibilityLabel="Search projects"
+          value={query}
+          onChangeText={setQuery}
+          onSubmitEditing={() => wanted && shown.length > 0 && onPick(shown[0].project.projectId)}
+          placeholder="Search projects"
+          placeholderTextColor={theme.colors.foregroundMuted}
+          // On a phone the keyboard would cover the tiles.
+          autoFocus={!compact}
+          style={inputStyle(theme)}
+        />
       </View>
-    </ScrollView>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 14, padding: compact ? 16 : 20, paddingTop: 14 }} keyboardShouldPersistTaps="handled">
+        {shown.length === 0 ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13 }}>No project found</Text> : null}
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+          {shown.map(({ project, repo }) => (
+            <Pressable
+              key={project.projectId}
+              accessibilityRole="button"
+              accessibilityLabel={`Select ${project.projectDisplayName}`}
+              onPress={() => onPick(project.projectId)}
+              style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
+                flexBasis: compact ? "46%" : "30%",
+                flexGrow: 1,
+                // A last row with room to spare doesn't stretch its tiles.
+                maxWidth: compact ? "48.5%" : "32.3%",
+                minWidth: 0,
+                alignItems: "center",
+                gap: 10,
+                paddingHorizontal: 10,
+                paddingVertical: 18,
+                borderRadius: 12,
+                borderWidth: 1,
+                borderColor: hovered ? theme.colors.accent : theme.colors.border,
+                backgroundColor: pressed || hovered ? theme.colors.surface2 : theme.colors.surface1,
+              })}
+            >
+              <RepoIcon project={project} name={project.projectDisplayName} size={36} />
+              <View style={{ maxWidth: "100%", alignItems: "center", gap: 2 }}>
+                <Text style={{ color: theme.colors.foreground, fontSize: 13, fontWeight: "500" }} numberOfLines={1}>
+                  {project.projectDisplayName}
+                </Text>
+                <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11 }} numberOfLines={1}>
+                  {repo.nameWithOwner}
+                </Text>
+              </View>
+            </Pressable>
+          ))}
+        </View>
+      </ScrollView>
+    </View>
   );
 }
 

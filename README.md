@@ -38,7 +38,7 @@ Drag a card to another column to move it. On touch screens, long-press it first,
 
 In the card view, **Close issue** closes it as completed and the card moves to Done. **Archive** hides the card. An open issue is closed as "not planned". A done issue stays closed as completed and gets the `kanban:archived` label. Reopen the issue, or remove the label, on GitHub to bring it back.
 
-To clear out Done, use the archive button on a done card or **Clear** in the Done column's heading.
+To clear out Done, use the archive button on a done card, or **Archive all** under the three dots in the Done column's heading.
 
 The board refreshes every 5 minutes, when you come back to it and when you press refresh. **Open on GitHub** opens the same board there. The number next to **Kanban** in the sidebar is how many issues are in review, whatever the board is filtered on. It refreshes every 5 minutes too, also while the board is closed.
 
@@ -51,7 +51,7 @@ The board refreshes every 5 minutes, when you come back to it and when you press
 
 The agent runs hidden in the project's own checkout, without a worktree. It is told to only read, and Claude, Codex and OpenCode are also started in a mode that asks before writing or can't write. The plugin saves its answer, and only uses types, priorities and labels the repo has. If you edit the title or description in the meantime, your text stays. If the agent fails, or Paseo restarts halfway, the issue stays as you typed it.
 
-No project is selected for you, and the window asks again each time you open it. Projects that share a GitHub repo appear once. Under the field you can switch to another project, and add a type, priority or labels. What you leave out, the agent decides.
+No project is selected for you, and the window asks again each time you open it. Type to search the projects; Enter picks the first one. Projects that share a GitHub repo appear once. Under the field you can switch to another project, and add a type, priority or labels. What you leave out, the agent decides.
 
 In the browser and the desktop app you can also add images and text files: with the paperclip, by pasting, or by dropping them anywhere on the window. Text files are added to the description. Images only go to the agent, which describes them, because GitHub has no API to upload them to an issue.
 
@@ -73,7 +73,7 @@ When a pull request will close the issue, the card view shows it with its checks
 
 ## List view
 
-The toggle in front of the filters switches between the board and a **list view**. Priority and type are icons in both, with the type icons styled after Jira: a blue tick box for a task, a green bookmark for a feature and a red bug. Low priority is a blue arrow, as in Jira. The filters use the same icons. The list shows every card on one page, grouped by column, with its repo, labels, assignee and last update. Paseo remembers which view you chose.
+The toggle at the end of the filter row switches between the board and a **list view**. Priority and type are icons in both, with the type icons styled after Jira: a blue tick box for a task, a green bookmark for a feature and a red bug. Low priority is a blue arrow, as in Jira. The filters use the same icons. The list shows every card on one page, grouped by column, with its repo, labels, assignee and last update. Paseo remembers which view you chose.
 
 ## Starting an agent
 

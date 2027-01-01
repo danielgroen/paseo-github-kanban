@@ -49,7 +49,6 @@ export function FilterBar({
   filters,
   sort,
   options,
-  leading,
   trailing,
   hiddenCount,
   onOpen,
@@ -61,8 +60,7 @@ export function FilterBar({
   filters: Filters;
   sort: Sort;
   options: Record<FilterId, MenuOption[]>;
-  // How the board is shown: before the filters and at the end of the row.
-  leading: ReactNode;
+  // Filters are on the left; what is about the view is on the right, ending with this.
   trailing: ReactNode;
   hiddenCount: number;
   onOpen(id: string, button: View | null): void;
@@ -72,7 +70,6 @@ export function FilterBar({
   const filtering = FILTER_IDS.some((id) => filters[id].length > 0);
   const items = (
     <>
-      {leading}
       {FILTER_IDS.map((id) => {
         const picked = filters[id];
         const only = picked.length === 1 ? options[id].find((o) => o.value === picked[0])?.label ?? picked[0] : null;

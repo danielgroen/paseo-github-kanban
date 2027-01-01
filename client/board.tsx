@@ -11,6 +11,7 @@ import {
   Button,
   ColumnHeading,
   columnColor,
+  DoneMenuButton,
   DraftBadge,
   errorMessage,
   GitHubIcon,
@@ -23,7 +24,6 @@ import {
   PriorityTag,
   ScheduleBadge,
   TaskProgress,
-  TextAction,
   type Theme,
   TypeTag,
 } from "./controls";
@@ -197,7 +197,7 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
         onOpen={openIssue}
         onStartAgent={startAgentOn}
         onArchive={archiveKey}
-        onClearDone={() => setClearingDone(true)}
+        onDoneMenu={(button) => menu.open("done", button)}
         drafts={drafts}
         onCreate={startCreating}
         shows={shows}
@@ -267,7 +267,7 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
               onOpen={openIssue}
               onStartAgent={startAgentOn}
               onArchive={archiveKey}
-              onClearDone={() => setClearingDone(true)}
+              onDoneMenu={(button) => menu.open("done", button)}
             />
           ))}
         </ScrollView>
@@ -303,6 +303,13 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
         options: SORTS.map((s) => ({ value: s.id, label: s.label })),
         selected: [sort.by],
         onSelect: (value) => updatePrefs({ sort: { by: value as SortId, reverse: false } }),
+      };
+    }
+    if (id === "done") {
+      return {
+        options: [{ value: "archive", label: "Archive all", icon: <Icon name="Archive" size={14} color={theme.colors.foregroundMuted} /> }],
+        selected: [],
+        onSelect: () => setClearingDone(true),
       };
     }
     if (id === "fields") {
@@ -410,14 +417,16 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
           filters={filters}
           sort={sort}
           options={options}
-          leading={<ViewToggle theme={theme} view={view} onChange={(next) => updatePrefs({ view: next })} />}
           trailing={
-            <IconButton
-              theme={theme}
-              icon="RotateCw"
-              accessibilityLabel={boards.fetching ? "Refreshing" : "Refresh from GitHub"}
-              onPress={() => !boards.fetching && void boards.refetch()}
-            />
+            <>
+              <IconButton
+                theme={theme}
+                icon="RotateCw"
+                accessibilityLabel={boards.fetching ? "Refreshing" : "Refresh from GitHub"}
+                onPress={() => !boards.fetching && void boards.refetch()}
+              />
+              <ViewToggle theme={theme} view={view} onChange={(next) => updatePrefs({ view: next })} />
+            </>
           }
           hiddenCount={fieldsFor(view).filter((field) => !shows(field.id)).length}
           onOpen={menu.open}
@@ -445,14 +454,14 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
         />
       ) : null}
 
-      <Modal title="Clear done cards" open={clearingDone} onOpenChange={setClearingDone}>
+      <Modal title="Archive all done cards" open={clearingDone} onOpenChange={setClearingDone}>
         <Modal.Content>
           <Text style={{ color: theme.colors.foreground, fontSize: 14, lineHeight: 20 }}>
             Hide the {byColumn.get("done")!.length} cards shown in Done? Each issue gets the kanban:archived label and stays closed as
             completed. Remove the label on GitHub to bring a card back.
           </Text>
           <View style={{ flexDirection: "row", gap: 8 }}>
-            <Button theme={theme} label="Clear done" icon="Archive" primary onPress={clearDone} />
+            <Button theme={theme} label="Archive all" icon="Archive" primary onPress={clearDone} />
             <Button theme={theme} label="Cancel" onPress={() => setClearingDone(false)} />
           </View>
         </Modal.Content>
@@ -567,7 +576,7 @@ function Column({
   onOpen,
   onStartAgent,
   onArchive,
-  onClearDone,
+  onDoneMenu,
   onCreate,
   shows,
 }: {
@@ -584,7 +593,7 @@ function Column({
   onOpen(key: string): void;
   onStartAgent(key: string): void;
   onArchive(key: string): void;
-  onClearDone?(): void;
+  onDoneMenu?(button: View | null): void;
   // Shows a tile for a new issue below the cards.
   onCreate?(): void;
   shows(field: FieldId): boolean;
@@ -611,8 +620,8 @@ function Column({
           title={title}
           count={cards.length}
           trailing={
-            column === "done" && cards.length > 0 && onClearDone ? (
-              <TextAction theme={theme} label="Clear" accessibilityLabel="Archive all done cards" onPress={onClearDone} />
+            column === "done" && cards.length > 0 && onDoneMenu ? (
+              <DoneMenuButton theme={theme} onOpen={onDoneMenu} />
             ) : null
           }
         />
