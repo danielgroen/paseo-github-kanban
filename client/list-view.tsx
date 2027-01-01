@@ -30,7 +30,7 @@ export function ListView({
   drafts,
   openKey,
   onOpen,
-  onStartAgent,
+  onDiscuss,
   onArchive,
   onDoneMenu,
   onCreate,
@@ -43,7 +43,7 @@ export function ListView({
   drafts: Map<string, DraftStatus>;
   openKey: string | null;
   onOpen(key: string): void;
-  onStartAgent(key: string): void;
+  onDiscuss(key: string): void;
   onArchive(key: string): void;
   onDoneMenu(button: View | null): void;
   onCreate?(): void;
@@ -93,7 +93,7 @@ export function ListView({
                     first={index === 0}
                     open={card.key === openKey}
                     onPress={() => onOpen(card.key)}
-                    onStartAgent={() => onStartAgent(card.key)}
+                    onDiscuss={() => onDiscuss(card.key)}
                     onArchive={() => onArchive(card.key)}
                   />
                 ))}
@@ -117,7 +117,7 @@ function ListRow({
   first,
   open,
   onPress,
-  onStartAgent,
+  onDiscuss,
   onArchive,
 }: {
   theme: Theme;
@@ -129,7 +129,7 @@ function ListRow({
   first: boolean;
   open: boolean;
   onPress(): void;
-  onStartAgent(): void;
+  onDiscuss(): void;
   onArchive(): void;
 }) {
   const muted = { color: theme.colors.foregroundMuted, fontSize: 12 };
@@ -216,7 +216,7 @@ function ListRow({
       )}
       {/* Same slot either way so rows line up: start open cards, archive done ones. */}
       {card.column !== "done" ? (
-        <IconButton theme={theme} icon="Play" accessibilityLabel={`Start an agent on ${ref}`} onPress={onStartAgent} />
+        <IconButton theme={theme} icon="MessageCircle" accessibilityLabel={`Discuss ${ref}`} onPress={onDiscuss} />
       ) : (
         <IconButton theme={theme} icon="Archive" accessibilityLabel={`Archive ${ref}`} onPress={onArchive} />
       )}

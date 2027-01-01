@@ -1,8 +1,8 @@
 import { openExternalUrl, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { Icon, Modal, ScrollView, useToast } from "@getpaseo/plugin/client/react-native";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import type { AgentGoal } from "../shared/chats";
 import { type CardPatch, COLUMNS, type ColumnId, type DraftStatus, type Schedule } from "../shared/board";
 import { compareCards, type FilterId, matches, NO_FILTERS, SORTS, type SortId } from "../shared/filters";
 import { type FieldId, fieldsFor, toggleHidden } from "../shared/fields";
@@ -70,6 +70,7 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
   }, [prefsReady, boardId, prefs.board]);
 
   const schedules = useSchedules();
+  const queryClient = useQueryClient();
   const drafts = useDrafts(boards);
   const putCard = usePutCard(boardId ?? null);
   const move = useMoveCard(boardId ?? null, (error) => toast.error(`Couldn't move the card: ${errorMessage(error)}`));
@@ -78,16 +79,13 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
   const drag = useCardDrag((card, column) => move.mutate({ card, column }));
 
   const [openCard, setOpenCard] = useState<string | null>(null);
-  // Whether the open card was opened to start an agent.
-  const [starting, setStarting] = useState(false);
-  const openIssue = (key: string) => {
-    setStarting(false);
+  // Whether the open card was opened to talk about it.
+  const [discussing, setDiscussing] = useState(false);
+  const openIssue = (key: string, discuss = false) => {
+    setDiscussing(discuss);
     setOpenCard(key);
   };
-  const startAgentOn = (key: string) => {
-    setStarting(true);
-    setOpenCard(key);
-  };
+  const discussIssue = (key: string) => openIssue(key, true);
   const [clearingDone, setClearingDone] = useState(false);
   const [creating, setCreating] = useState(false);
   const startCreating = boards.repos.length > 0 ? () => setCreating(true) : undefined;
@@ -194,8 +192,8 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
         byColumn={byColumn}
         schedules={schedules}
         openKey={openCard}
-        onOpen={openIssue}
-        onStartAgent={startAgentOn}
+        onOpen={(key) => openIssue(key)}
+        onDiscuss={discussIssue}
         onArchive={archiveKey}
         onDoneMenu={(button) => menu.open("done", button)}
         drafts={drafts}
@@ -230,8 +228,8 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
           schedules={schedules}
           drag={drag}
           openKey={null}
-          onOpen={openIssue}
-          onStartAgent={startAgentOn}
+          onOpen={(key) => openIssue(key)}
+          onDiscuss={discussIssue}
           onArchive={archiveKey}
           compact
         />
@@ -264,8 +262,8 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
               schedules={schedules}
               drag={drag}
               openKey={openCard}
-              onOpen={openIssue}
-              onStartAgent={startAgentOn}
+              onOpen={(key) => openIssue(key)}
+              onDiscuss={discussIssue}
               onArchive={archiveKey}
               onDoneMenu={(button) => menu.open("done", button)}
             />
@@ -279,10 +277,6 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
   const cardFields = boards.repos.find((r) => r.repo.nameWithOwner === card?.repo.nameWithOwner)?.fields;
   const updateCard = (patch: CardPatch, onSaved?: () => void) =>
     card && cardFields && update.mutate({ card, fields: cardFields, patch }, { onSuccess: onSaved });
-  const agentStarted = (started: BoardCard, goal: AgentGoal) => {
-    // Talking an issue through isn't work in progress yet.
-    if (goal === "build") move.mutate({ card: started, column: "in-progress" });
-  };
   const openMenu = menuContent();
   function menuContent(): { options: MenuOption[]; selected: string[]; multiple?: boolean; onSelect(value: string): void; onClear?(): void } | null {
     const id = menu.menu?.id;
@@ -440,15 +434,15 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
           theme={theme}
           compact={layout.compact}
           open={creating}
-          drafts={drafts}
           targets={boards.repos}
           boardId={boardId ?? null}
           onClose={() => setCreating(false)}
-          onCreated={putCard}
-          onOpen={(key) => {
-            setCreating(false);
-            openIssue(key);
+          onCreated={async (project, card) => {
+            // A refresh already under way doesn't know this issue yet and would take it off the board.
+            await queryClient.cancelQueries({ queryKey: ["board", project.projectRootPath] });
+            putCard(project, card);
           }}
+          onOpen={openIssue}
         />
       ) : null}
 
@@ -481,12 +475,12 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
           onUpdate={updateCard}
           onOpenLabels={(button) => menu.open("card-labels", button)}
           boardId={boardId ?? null}
-          startAgent={starting}
+          discuss={discussing}
           onOpenAgent={(agentId) => {
             setOpenCard(null);
             navigation?.openAgent({ agentId });
           }}
-          onAgentStarted={(goal) => agentStarted(card, goal)}
+          onBuildStarted={() => move.mutate({ card, column: "in-progress" })}
           onArchive={() => {
             setOpenCard(null);
             archive.mutate(card);
@@ -572,7 +566,7 @@ function Column({
   openKey,
   compact,
   onOpen,
-  onStartAgent,
+  onDiscuss,
   onArchive,
   onDoneMenu,
   onCreate,
@@ -589,7 +583,7 @@ function Column({
   openKey: string | null;
   compact?: boolean;
   onOpen(key: string): void;
-  onStartAgent(key: string): void;
+  onDiscuss(key: string): void;
   onArchive(key: string): void;
   onDoneMenu?(button: View | null): void;
   // Shows a tile for a new issue below the cards.
@@ -644,7 +638,7 @@ function Column({
                 shows={shows}
                 open={card.key === openKey}
                 onPress={() => !drag.justDropped() && onOpen(card.key)}
-                onStartAgent={() => onStartAgent(card.key)}
+                onDiscuss={() => onDiscuss(card.key)}
                 onArchive={() => onArchive(card.key)}
                 onLongPress={drag.arm ? () => drag.arm!(card.key) : undefined}
                 onPressOut={drag.disarm}
@@ -673,7 +667,7 @@ function CardTile({
   onPress,
   onLongPress,
   onPressOut,
-  onStartAgent,
+  onDiscuss,
   onArchive,
 }: {
   theme: Theme;
@@ -688,7 +682,7 @@ function CardTile({
   onPress?(): void;
   onLongPress?(): void;
   onPressOut?(): void;
-  onStartAgent?(): void;
+  onDiscuss?(): void;
   onArchive?(): void;
 }) {
   const ref = cardRef(card);
@@ -717,8 +711,8 @@ function CardTile({
         </Text>
         <View style={{ flex: 1 }} />
         {schedule ? <ScheduleBadge theme={theme} schedule={schedule} /> : null}
-        {onStartAgent && card.column !== "done" ? (
-          <IconButton theme={theme} icon="Play" accessibilityLabel={`Start an agent on ${ref}`} onPress={onStartAgent} />
+        {onDiscuss && card.column !== "done" ? (
+          <IconButton theme={theme} icon="MessageCircle" accessibilityLabel={`Discuss ${ref}`} onPress={onDiscuss} />
         ) : null}
         {onArchive && card.column === "done" ? (
           <IconButton theme={theme} icon="Archive" accessibilityLabel={`Archive ${ref}`} onPress={onArchive} />

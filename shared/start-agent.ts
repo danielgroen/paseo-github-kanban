@@ -1,7 +1,7 @@
 import type { Card } from "./board";
 import { type AgentGoal, GOAL_KEY, ISSUE_KEY, READ_TOOL, UPDATE_TOOL } from "./chats";
 
-export type AgentConfig = { provider: string; modeId?: string };
+export type AgentConfig = { provider: string; modeId?: string; systemPrompt?: string };
 type ToolPolicy = {
   preapproved: ({ kind: "tool"; name: string } | { kind: "mcp"; server: string; tool: string })[];
   unmatched: "deny";
@@ -69,14 +69,14 @@ export async function startAgent<Workspace, Config extends AgentConfig>(
     project,
     config,
     prompt,
-    goal = "build",
+    goal,
     images = [],
   }: {
     card: Card;
     project: { projectId: string; projectRootPath: string };
     config: Config;
     prompt: string;
-    goal?: AgentGoal;
+    goal: AgentGoal;
     images?: AgentImages;
   },
 ): Promise<string> {

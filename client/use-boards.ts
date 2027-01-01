@@ -1,7 +1,7 @@
 import type { PaseoProject } from "./paseo-types";
 import { useRpc } from "@getpaseo/plugin/client";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   archiveCardRpc,
   cancelScheduleRpc,
@@ -9,6 +9,7 @@ import {
   type CardPatch,
   type ColumnId,
   createScheduleRpc,
+  type DraftStatus,
   type Fields,
   listBoardsRpc,
   listDraftsRpc,
@@ -177,25 +178,41 @@ export function useArchiveCard(boardId: string | null, onError: (error: unknown)
   });
 }
 
-// New issues an agent is writing up, by card key. Loads the board again when one is done.
+// New issues an agent is writing up, by card key. Loads the board again when one is
+// done, and keeps it in the list until then, so your note doesn't flash by.
 export function useDrafts(boards: { repos: BoardRepo[] }) {
   const listDrafts = useRpc(listDraftsRpc);
   const queryClient = useQueryClient();
   const query = useQuery({
-    queryKey: ["drafts"],
+    queryKey: DRAFTS,
     queryFn: () => listDrafts({}),
-    refetchInterval: (query) => (query.state.data?.drafts.some((d) => !d.error) ? 3_000 : false),
+    refetchInterval: (query) => (query.state.data?.drafts.some((d) => !d.error) ? 2_000 : false),
   });
-  const drafts = useMemo(() => new Map((query.data?.drafts ?? []).map((d) => [`${d.repo}#${d.number}`, d])), [query.data]);
-  const previous = useRef(drafts);
+  const current = useMemo(() => new Map((query.data?.drafts ?? []).map((d) => [keyOf(d), d])), [query.data]);
+  const [shown, setShown] = useState(current);
   useEffect(() => {
-    const done = [...previous.current].filter(([key, d]) => !d.error && !drafts.has(key)).map(([, d]) => d.repo);
-    previous.current = drafts;
-    for (const { project, repo } of boards.repos) {
-      if (done.includes(repo.nameWithOwner)) void queryClient.invalidateQueries({ queryKey: ["board", project.projectRootPath] });
+    const done = [...shown.values()].filter((d) => !d.error && !current.has(keyOf(d)));
+    setShown(new Map([...current, ...done.map((d) => [keyOf(d), d] as const)]));
+    for (const draft of done) {
+      const project = boards.repos.find(({ repo }) => repo.nameWithOwner === draft.repo)?.project;
+      void queryClient
+        .invalidateQueries({ queryKey: ["board", project?.projectRootPath] })
+        .finally(() => setShown((all) => new Map([...all].filter(([, d]) => d !== draft))));
     }
-  }, [drafts]);
-  return drafts;
+  }, [current]);
+  return shown;
+}
+
+const DRAFTS = ["drafts"];
+const keyOf = (draft: DraftStatus) => `${draft.repo}#${draft.number}`;
+
+// Marks an issue you just created as being written up, before the next time the list is loaded.
+export function useAddDraft() {
+  const queryClient = useQueryClient();
+  return (card: BoardCard) =>
+    queryClient.setQueryData<{ drafts: DraftStatus[] }>(DRAFTS, (data) => ({
+      drafts: [...(data?.drafts ?? []), { repo: card.repo.nameWithOwner, number: card.number, error: null }],
+    }));
 }
 
 // Pending and failed scheduled starts, by card key.
