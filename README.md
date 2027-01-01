@@ -36,7 +36,7 @@ Without a project, or when you pick **All issues, by kanban label**, every issue
 
 Drag a card to another column to move it. On touch screens, long-press it first, and on a phone drop it on the column tabs. You can also use the buttons in the card view. Moving a card changes its status or label, or closes or reopens the issue. You can manage the same board from GitHub, the `gh` CLI, or an agent. Columns keep a minimum width; when they don't fit, the board scrolls sideways, also while you drag.
 
-In the card view, **Close issue** closes it as completed and the card moves to Done. **Archive** hides the card. An open issue is closed as "not planned". A done issue stays closed as completed and gets the `kanban:archived` label. Reopen the issue, or remove the label, on GitHub to bring it back.
+In the card view, setting the status to **Done** closes the issue as completed. **Archive**, under the three dots, hides the card. An open issue is closed as "not planned". A done issue stays closed as completed and gets the `kanban:archived` label. Reopen the issue, or remove the label, on GitHub to bring it back.
 
 To clear out Done, use the archive button on a done card, or **Archive all** under the three dots in the Done column's heading.
 
@@ -46,11 +46,11 @@ The board refreshes every 5 minutes, when you come back to it and when you press
 
 **New issue**, or the **Create new issue** tile below the To do cards, opens a chat window. Pick the project, type your idea and press Enter:
 
-1. Your message becomes an issue right away, with its first line as the title, so nothing gets lost. The window turns into the issue's card, in its discussion.
+1. Your message becomes an issue right away, with its first line as the title, so nothing gets lost. The window turns into the issue's card.
 2. The agent you last started reads the project's code and fills in the title, description, type, priority and labels. Until then the card says **Being written up…**.
-3. It asks what it needs to know in the discussion. Answer there, or press **Start build**.
+3. Above the message field you see its answer, and what it needs to know. Reply there, or press **Start build**.
 
-You can close the card at any time; the agent carries on. It works like any other discussion, described below, so it can only read files and change this one issue. What you chose yourself stays. If the agent fails, the issue stays as you typed it. If the issue can't be created, your text is back in the window.
+You can close the card at any time; the agent carries on. It works like any other chat about an issue, described below, so it can only read files and change this one issue. What you chose yourself stays. If the agent fails, the issue stays as you typed it. If the issue can't be created, your text is back in the window.
 
 No project is selected for you, and the window asks again each time you open it. Type to search the projects; Enter picks the first one. Projects that share a GitHub repo appear once. Under the field you can switch to another project, and add a type, priority or labels. What you leave out, the agent decides.
 
@@ -66,9 +66,9 @@ Cards show their project's icon from Paseo (a coloured letter for a project with
 
 ## Card view
 
-Click a card to open it. It has the tabs **Details**, **Discussion** and, once something is being built, **Build**. The description is shown as Markdown, and task-list items can be ticked. The column, type, priority and labels are next to it, where you can change them, along with the GitHub project, assignees and dates. If someone changed a task on GitHub in the meantime, the plugin asks you to refresh instead of overwriting it.
+Click a card to open it. It has the tabs **Details**, **Chat** and, once something is being built, **Build**. The description is shown as Markdown, and task-list items can be ticked. The status, priority, type and labels are next to it, where you can change them, along with the GitHub project, assignees and dates. On a narrow screen they have their own tab, **Fields**. If someone changed a task on GitHub in the meantime, the plugin asks you to refresh instead of overwriting it.
 
-The pencil at the top edits the title and description. Next to it you can copy the issue's GitHub link or open it.
+The pencil at the top edits the title and description. Next to it you can open the issue on GitHub, and the three dots have **Copy link** and **Archive**.
 
 When a pull request will close the issue, the card view shows it with its checks. **Merge pull request** merges it, after a confirmation and with the merge method you last used in that repo. The button is off while GitHub wouldn't allow the merge, with the reason next to it. **View changes** opens the diff on GitHub.
 
@@ -78,15 +78,17 @@ Escape closes the card, or the menu in front of it, and leaves a working agent a
 
 The toggle at the end of the filter row switches between the board and a **list view**. Priority and type are icons in both, with the type icons styled after Jira: a blue tick box for a task, a green bookmark for a feature and a red bug. Low priority is a blue arrow, as in Jira. The filters use the same icons. The list shows every card on one page, grouped by column, with its repo, labels, assignee and last update. Paseo remembers which view you chose.
 
-## Discussing an issue
+## Chatting about an issue
 
 To see the board first when you open Paseo, switch on **Open Kanban when Paseo starts** in the plugin's settings.
 
-Open the **Discussion** tab, or press the speech bubble on a card or list row, and type. The agent starts with your first message, not before. It reads the issue and the code, and saves what you decide in the issue's title or description by itself. That matters, because the agent that builds only sees the issue, not the discussion. The card stays where it is.
+Type in the field below the issue. The agent starts with your first message, not before. It reads the issue and the code, and saves what you decide in the issue's title or description by itself. That matters, because the agent that builds only sees the issue, not the chat. The card stays where it is.
 
-Start another discussion with **+**, switch between them above the chat, or open one in Paseo itself.
+You stay on the issue while the agent works. The line above the field says what it's doing and then how its answer starts; **Show chat** opens the whole conversation in the **Chat** tab. The speech bubble on a card or list row goes there too. A message you send while the agent is busy waits its turn.
 
-A discussion runs in the project's own checkout, without a worktree, and can't change files: everything except reading files and updating this one issue is refused. If the issue changed since the agent last read it, its update is refused too and it has to read the issue again, so your own edits stay. Changing the issue needs an agent that accepts tools from Paseo plugins.
+In the Chat tab you can start another chat with **+**, switch between them, or open one in Paseo itself. These chats stay in Paseo; they are not comments on GitHub.
+
+The agent runs in the project's own checkout, without a worktree, and can't change files: everything except reading files and updating this one issue is refused. If the issue changed since the agent last read it, its update is refused too and it has to read the issue again, so your own edits stay. Changing the issue needs an agent that accepts tools from Paseo plugins.
 
 ## Building an issue
 

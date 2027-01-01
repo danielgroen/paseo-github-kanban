@@ -68,3 +68,16 @@ export function setTask(body: string, line: number, text: string, checked: boole
   lines[line] = lines[line].replace(/\[[ xX]\]/, checked ? "[x]" : "[ ]");
   return lines.join("\n");
 }
+
+// The first line with words in it, without Markdown marks, to show an answer on one line.
+export function firstLine(text: string): string | null {
+  for (const line of text.split("\n")) {
+    const plain = line
+      .replace(/^\s*(?:#+|>|[-*+]|\d+\.)\s+/, "")
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/\*\*|__|`/g, "")
+      .trim();
+    if (/[\p{L}\p{N}]/u.test(plain)) return plain;
+  }
+  return null;
+}

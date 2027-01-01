@@ -18,7 +18,7 @@ import { isWeb } from "./web";
 const FILL = { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 } as const;
 
 // A chat for new issues: type and send. Your message becomes an issue right away and
-// this window turns into its card, where an agent writes it up and talks it through.
+// this window turns into its card, where you see what an agent makes of it.
 // You pick the project first, each time it opens: a wrong guess would go unnoticed.
 // Stays mounted while closed, so what you typed is still there when you return.
 export function NewIssue({
@@ -39,8 +39,7 @@ export function NewIssue({
   boardId: string | null;
   onClose(): void;
   onCreated(project: PaseoProject, card: Card): Promise<unknown>;
-  // `discuss` when an agent is on it.
-  onOpen(key: string, discuss: boolean): void;
+  onOpen(key: string): void;
 }) {
   const toast = useToast();
   const addDraft = useAddDraft();
@@ -53,7 +52,7 @@ export function NewIssue({
   const [pickedType, setType] = useState<string | null>(null);
   const [pickedPriority, setPriority] = useState<string | null>(null);
   // The message on its way to GitHub, while you wait for it. Closing the window stops the waiting only.
-  const [sending, setSending] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
   const waitingFor = useRef<object | null>(null);
   const attachments = useAttachments(open, toast.error, { text: true, drop: true });
   const chosen = targets.find((t) => t.project.projectId === picked);
@@ -72,7 +71,7 @@ export function NewIssue({
   const agentName = picker.config?.provider.startsWith("claude") ? "Claude" : "the agent";
   const onClose = () => {
     setPicked(null);
-    setSending(null);
+    setSending(false);
     waitingFor.current = null;
     close();
   };
@@ -82,7 +81,7 @@ export function NewIssue({
     if (!ready) return;
     const mine = {};
     waitingFor.current = mine;
-    setSending(text.trim());
+    setSending(true);
     const input = {
       repo: repo.nameWithOwner,
       boardId,
@@ -108,11 +107,11 @@ export function NewIssue({
       await onCreated(project, card);
       if (waitingFor.current === mine) {
         onClose();
-        onOpen(card.key, !!input.config);
+        onOpen(card.key);
       } else toast.show(`Created ${cardRef(card)}.`);
       if (!card.onBoard) toast.error(`Created ${cardRef(card)}, but couldn't add it to this GitHub project.`);
     } catch (error) {
-      if (waitingFor.current === mine) setSending(null);
+      if (waitingFor.current === mine) setSending(false);
       toast.error(`Couldn't create the issue: ${errorMessage(error)}`);
       // Back in the field, unless you're already typing the next one.
       setText((current) => current || input.text);
@@ -124,7 +123,7 @@ export function NewIssue({
   };
 
   if (!open) return null;
-  if (sending !== null) return <PendingCard theme={theme} compact={compact} project={project} name={repo.nameWithOwner.split("/")[1]} text={sending} onClose={onClose} />;
+  if (sending) return <PendingCard theme={theme} compact={compact} project={project} name={repo.nameWithOwner.split("/")[1]} onClose={onClose} />;
 
   const muted = { color: theme.colors.foregroundMuted, fontSize: 13, lineHeight: 19 };
   const projects = [...targets].sort((a, b) => a.project.projectDisplayName.localeCompare(b.project.projectDisplayName));

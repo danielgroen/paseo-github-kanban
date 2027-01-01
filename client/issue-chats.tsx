@@ -1,10 +1,12 @@
-import { type AgentRef, useAgent, useAgents, useWorkspaces } from "@getpaseo/plugin/client";
+import type { PluginAgentSnapshot } from "@getpaseo/plugin";
+import { type AgentRef, useAgent, useAgents, usePaseo, useWorkspaces } from "@getpaseo/plugin/client";
 import { ScrollView } from "@getpaseo/plugin/client/react-native";
 import { AgentChat } from "@getpaseo/plugin/client/ui";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { type AgentGoal, GOAL_KEY, ISSUE_KEY, isIssueWorkspace } from "../shared/chats";
+import { firstLine } from "../shared/tasks";
 import { timeAgo } from "../shared/time";
 import { Button, IconButton, Skeleton, type Theme } from "./controls";
 import type { BoardCard } from "./use-boards";
@@ -64,7 +66,7 @@ export function IssueChat({
             <ChatTab key={chat.key} theme={theme} card={card} chat={chat} selected={chat.id === agentId} onPress={() => onPick(chat.id)} />
           ))}
         </ScrollView>
-        {onNew ? <IconButton theme={theme} icon="Plus" size={16} accessibilityLabel="Start a new discussion" onPress={onNew} /> : null}
+        {onNew ? <IconButton theme={theme} icon="Plus" size={16} accessibilityLabel="Start a new chat" onPress={onNew} /> : null}
         <IconButton theme={theme} icon="Maximize2" size={14} accessibilityLabel="Go to chat" onPress={() => onOpen(agentId)} />
       </View>
       {AgentChat ? (
@@ -80,6 +82,64 @@ export function IssueChat({
     </View>
   );
 }
+
+type AgentState = PluginAgentSnapshot;
+const isWorking = (agent: AgentState | null | undefined) => agent?.status === "running" || agent?.status === "initializing";
+
+function statusOf(theme: Theme, agent: AgentState): [string, string] {
+  if (agent.attentionReason === "permission") return ["Needs your permission", theme.colors.statusWarning];
+  if (agent.status === "error") return ["Stopped with an error", theme.colors.statusDanger];
+  if (isWorking(agent)) return ["Working", theme.colors.statusSuccess];
+  return ["Waiting for you", theme.colors.foregroundMuted];
+}
+
+// Loads the issue again at the end of a chat's turn: by then the agent may have
+// changed it or opened a pull request. Draws nothing.
+export function TurnWatcher({ card, chat }: { card: BoardCard; chat: AgentRef }) {
+  const agent = useAgent(chat);
+  const queryClient = useQueryClient();
+  const working = isWorking(agent);
+  const was = useRef(working);
+  useEffect(() => {
+    if (was.current && !working) {
+      void queryClient.invalidateQueries({ queryKey: ["board", card.project.projectRootPath] });
+      void queryClient.invalidateQueries({ queryKey: ["pulls", card.key] });
+      void queryClient.invalidateQueries({ queryKey: ["drafts"] });
+    }
+    was.current = working;
+  }, [working]);
+  return null;
+}
+
+// What the chat is doing, or the start of its last answer, so you don't miss a
+// question while you read the issue. Without an id, the chat is on its way.
+export function ChatStatus({ theme, agentId, onShow }: { theme: Theme; agentId: string | null; onShow(): void }) {
+  const paseo = usePaseo();
+  const agent = useAgent(agentId ?? "");
+  const working = !agent || isWorking(agent);
+  const answer = useQuery({
+    queryKey: ["answer", agentId, agent?.lastActivityAt],
+    enabled: !!agentId && !working,
+    queryFn: async () => {
+      const { entries } = await paseo.agents.ref(agentId!).timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true });
+      const last = entries.map(({ item }) => item).findLast((item) => item.type === "assistant_message");
+      return last ? firstLine(last.text) : null;
+    },
+  });
+  const [status, color] = agent ? statusOf(theme, agent) : ["Working", theme.colors.statusSuccess];
+  const text = working && agent?.attentionReason !== "permission" ? `${agentName(agent?.provider)} is working on it…` : (status === "Waiting for you" && answer.data) || status;
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel="Show the chat" onPress={onShow} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 4 }}>
+      <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: color }} />
+      <Text style={{ flex: 1, minWidth: 0, color: theme.colors.foregroundMuted, fontSize: 13 }} numberOfLines={1}>
+        {text}
+      </Text>
+      <Text style={{ color: theme.colors.accent, fontSize: 13, fontWeight: "500" }}>Show chat</Text>
+    </Pressable>
+  );
+}
+
+const agentName = (provider: string | undefined) => (!provider || provider.startsWith("claude") ? "Claude" : "The agent");
 
 // Stands in for the chat while its agent starts: your message, and an answer on its way.
 export function StartingChat({ theme, text }: { theme: Theme; text: string }) {
@@ -113,29 +173,10 @@ function Conversation({ agentId }: { agentId: string }) {
 
 function ChatTab({ theme, card, chat, selected, onPress }: { theme: Theme; card: BoardCard; chat: AgentRef; selected: boolean; onPress(): void }) {
   const agent = useAgent(chat);
-  const queryClient = useQueryClient();
-  const working = agent?.status === "running" || agent?.status === "initializing";
-  // By the end of a turn the agent may have changed the issue or opened a pull request.
-  const was = useRef(working);
-  useEffect(() => {
-    if (was.current && !working) {
-      void queryClient.invalidateQueries({ queryKey: ["board", card.project.projectRootPath] });
-      void queryClient.invalidateQueries({ queryKey: ["pulls", card.key] });
-      void queryClient.invalidateQueries({ queryKey: ["drafts"] });
-    }
-    was.current = working;
-  }, [working]);
   if (!agent) return null;
-  const [status, color] =
-    agent.attentionReason === "permission"
-      ? ["Needs your permission", theme.colors.statusWarning]
-      : agent.status === "error"
-        ? ["Stopped with an error", theme.colors.statusDanger]
-        : working
-          ? ["Working", theme.colors.statusSuccess]
-          : ["Waiting for you", theme.colors.foregroundMuted];
+  const [status, color] = statusOf(theme, agent);
   const goal = agent.metadata[GOAL_KEY];
-  const title = goal === "discuss" ? "Discussion" : goal === "build" ? "Build" : (agent.title ?? "Untitled chat");
+  const title = goal === "discuss" ? "Chat" : goal === "build" ? "Build" : (agent.title ?? "Untitled chat");
   return (
     <Pressable
       accessibilityRole="tab"

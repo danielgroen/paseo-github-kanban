@@ -1,5 +1,16 @@
 # Decisions
 
+## 2027-01-01: you can have an issue changed without leaving it
+
+- The message field is always below the issue, and sending keeps you there: often you only want to add something, not follow
+  the chat. A line above the field shows the start of the answer, so a question isn't missed.
+- A new issue opens on its details, as you first want to see what was made of it.
+- It's called Chat, not Discussion: that sounded like the comments on a GitHub issue.
+- Messages wait for the running answer. Paseo's default would stop it, and with it the write-up of a new issue.
+- The Chat tab keeps Paseo's own field, which can also stop the agent.
+- Close issue is gone, as the status Done does the same. Archive is under the three dots: it is rarely needed, but the only
+  way on the board to close an issue as not planned.
+
 ## 2027-01-01: you discuss by default, and building is one green button
 
 Choosing between Build and Discuss came before you knew which one you needed, and how to get from one to the other wasn't clear.
