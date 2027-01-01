@@ -1,20 +1,21 @@
 import { openExternalUrl } from "@getpaseo/plugin/client";
 import { copyText, Icon, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/react-native";
-import { type ReactNode, type RefObject, useRef, useState } from "react";
-import { KeyboardAvoidingView, Pressable, Text, View } from "react-native";
+import { type ReactNode, type RefObject, useContext, useRef, useState } from "react";
+import { Pressable, Text, View } from "react-native";
 import { type CardPatch, COLUMNS, type ColumnId, type DraftStatus, type Fields, type Schedule } from "../shared/board";
 import { timeAgo } from "../shared/time";
-import { Button, columnColor, DraftBadge, IconButton, inputStyle, LabelPill, PriorityTag, ScheduleBadge, Skeleton, TaskProgress, type Theme, TypeTag } from "./controls";
+import { Button, columnColor, DraftBadge, IconButton, inputStyle, LabelPill, PriorityTag, ScheduleBadge, Skeleton, TaskProgress, type Theme, Touch, TypeTag } from "./controls";
 import { useEscape } from "./escape";
+import { MenuButton } from "./filter-bar";
 import { IssueBody } from "./issue-body";
 import { IssueChat, SkeletonLines, StartingChat, TurnWatcher, useIssueChats, useShownChat } from "./issue-chats";
+import { useKeyboardInset } from "./keyboard";
 import { Menu, type MenuOption, useMenu } from "./menu";
 import { PullRequests, usePulls } from "./pull-request";
 import { RepoIcon, RepoTag } from "./repo-icon";
 import { useBuild, useChatField } from "./start-agent";
 import type { PaseoProject } from "./paseo-types";
 import { type BoardCard, repoName } from "./use-boards";
-import { isWeb } from "./web";
 
 const FILL = { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 } as const;
 
@@ -41,7 +42,6 @@ export function CardDetail({
   fields,
   board,
   boardId,
-  chatting,
   schedule,
   draft: writing,
   saving,
@@ -60,8 +60,6 @@ export function CardDetail({
   // Name of the GitHub project behind the columns, if one is used.
   board: string | null;
   boardId: string | null;
-  // Opened to talk about the issue.
-  chatting: boolean;
   schedule?: Schedule;
   // Set while an agent writes up this new issue, or when that failed.
   draft?: DraftStatus;
@@ -78,7 +76,12 @@ export function CardDetail({
 }) {
   const toast = useToast();
   const [{ width, height }, setSize] = useWindowSize();
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const [draft, setDraftState] = useState<Draft | null>(edits.get(card.key) ?? null);
+  const setDraft = (next: Draft | null) => {
+    if (next) edits.set(card.key, next);
+    else edits.delete(card.key);
+    setDraftState(next);
+  };
   // Asking whether an edit may be thrown away.
   const [discarding, setDiscarding] = useState(false);
   const wide = width >= TWO_COLUMNS;
@@ -92,8 +95,8 @@ export function CardDetail({
   const { shown: chat, pick: pickChat } = useShownChat(chats);
   const { shown: build, pick: pickBuild } = useShownChat(builds);
   const menu = useMenu(rootRef);
-  const [picked, setPicked] = useState<Tab>(chatting ? "chat" : "details");
-  const exists: Record<Tab, boolean> = { details: true, chat: !done || chat !== null, build: build !== null, fields: !wide };
+  const [picked, setPicked] = useState<Tab>("details");
+  const exists: Record<Tab, boolean> = { details: true, chat: !done || chat !== null, build: build !== null };
   const tabs = TABS.filter(({ id }) => exists[id]);
   const tab = exists[picked] ? picked : "details";
   // You asked for a new chat beside the one there is.
@@ -128,7 +131,6 @@ export function CardDetail({
     rootRef,
     writing: beingWritten,
     built: build !== null,
-    slim: !wide && tab !== "chat",
     onShow: () => setTab("build"),
     onStarted: (agentId) => {
       pickBuild(agentId);
@@ -136,6 +138,7 @@ export function CardDetail({
       onBuildStarted();
     },
   });
+  const keyboard = useKeyboardInset(rootRef, chatShown || tab === "build");
   const typed = composer.typed || builder.typed;
   const changed = !!draft && (draft.title.trim() !== draft.from.title || draft.body !== plainLines(draft.from.body));
   const stopEditing = () => {
@@ -245,15 +248,28 @@ export function CardDetail({
       },
       more: {
         options: [
+          ...(compact ? [{ value: "github", label: "Open on GitHub", icon: <Icon name="ExternalLink" size={14} color={theme.colors.foregroundMuted} /> }] : []),
           { value: "copy", label: "Copy link", icon: <Icon name="Link" size={14} color={theme.colors.foregroundMuted} /> },
           { value: "archive", label: done ? "Archive" : "Archive as not planned", icon: <Icon name="Archive" size={14} color={theme.colors.foregroundMuted} /> },
         ],
         selected: [],
-        onSelect: (value) => void (value === "copy" ? copyLink() : onArchive()),
+        onSelect: (value) => void (value === "github" ? openExternalUrl(card.url) : value === "copy" ? copyLink() : onArchive()),
       },
     };
   }
   const change = (id: string) => (row: View | null) => !saving && menu.open(id, row);
+  // What can't be changed here.
+  const facts = (
+    <>
+      {card.assignees.length > 0 ? <FieldRow theme={theme} label="Assignees" value={card.assignees.map((login) => `@${login}`).join(", ")} /> : null}
+      <FieldRow theme={theme} label="Project" value={repoName(card)}>
+        <RepoIcon project={card.project} name={repoName(card)} />
+      </FieldRow>
+      {board ? <FieldRow theme={theme} label="Board" value={board} /> : null}
+      <FieldRow theme={theme} label="Updated" value={ago(card.updatedAt)} />
+      <FieldRow theme={theme} label="Created" value={ago(card.createdAt)} />
+    </>
+  );
   const details = (
     <View style={{ gap: 2 }}>
       {/* Otherwise the build button shows it. */}
@@ -276,14 +292,21 @@ export function CardDetail({
           <LabelPill key={label.name} theme={theme} name={label.name} color={label.color} />
         ))}
       </FieldRow>
-      {card.assignees.length > 0 ? <FieldRow theme={theme} label="Assignees" value={card.assignees.map((login) => `@${login}`).join(", ")} /> : null}
       <View style={{ height: 1, marginVertical: 8, backgroundColor: theme.colors.border }} />
-      <FieldRow theme={theme} label="Repo" value={repoName(card)}>
-        <RepoIcon project={card.project} name={repoName(card)} />
-      </FieldRow>
-      {board ? <FieldRow theme={theme} label="Project" value={board} /> : null}
-      <FieldRow theme={theme} label="Updated" value={ago(card.updatedAt)} />
-      <FieldRow theme={theme} label="Created" value={ago(card.createdAt)} />
+      {facts}
+    </View>
+  );
+  // The same fields as buttons, where there is no room for a sidebar.
+  const fieldButtons = (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+      <MenuButton theme={theme} icon={<StatusDot theme={theme} column={card.column} />} label={COLUMNS.find(({ id }) => id === card.column)!.title} accessibilityLabel="Status" onOpen={change("status")} />
+      {fields.priorities.length > 0 ? (
+        <MenuButton theme={theme} icon={card.priority ? <PriorityTag priority={card.priority} /> : "Flag"} label={card.priority?.name ?? "Add priority"} accessibilityLabel="Priority" onOpen={change("priority")} />
+      ) : null}
+      {fields.types.length > 0 ? (
+        <MenuButton theme={theme} icon={card.type ? <TypeTag type={card.type} /> : "Shapes"} label={card.type?.name ?? "Add type"} accessibilityLabel="Type" onOpen={change("type")} />
+      ) : null}
+      <MenuButton theme={theme} icon="Tag" label={card.labels.map(({ name }) => name).join(", ") || "Add label"} accessibilityLabel="Labels" onOpen={onOpenLabels} />
     </View>
   );
 
@@ -315,9 +338,11 @@ export function CardDetail({
       </>
     );
   const topLine = { borderTopWidth: 1, borderTopColor: theme.colors.border };
+  // The keyboard leaves half a phone, which the conversation needs more.
+  const typing = compact && keyboard.open;
   const heading = (
-    <View style={{ gap: 10, paddingTop: compact ? 14 : 24 }}>
-      <View style={{ paddingHorizontal: padding }}>{title}</View>
+    <View style={{ gap: 10, paddingTop: typing ? 0 : compact ? 14 : 24 }}>
+      {typing ? null : <View style={{ paddingHorizontal: padding }}>{title}</View>}
       <TabBar theme={theme} padding={padding} tabs={tabs} tab={tab} onChange={setTab} />
     </View>
   );
@@ -338,33 +363,37 @@ export function CardDetail({
       {[...chats, ...builds].map((ref) => (
         <TurnWatcher key={ref.key} card={card} chat={ref} />
       ))}
-      <HeaderRow theme={theme} padding={padding}>
-        <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13 }}>#{card.number}</Text>
-        <RepoTag theme={theme} project={card.project} name={repoName(card)} />
-        <TaskProgress theme={theme} body={card.body} />
-        {writing ? <DraftBadge theme={theme} draft={writing} /> : null}
-        <View style={{ flex: 1 }} />
-        {!draft && !beingWritten ? (
-          <IconButton
-            theme={theme}
-            icon="Pencil"
-            size={16}
-            accessibilityLabel="Edit the title and description"
-            onPress={() => {
-              setTab("details");
-              setDraft({ title: card.title, body: plainLines(card.body), from: { title: card.title, body: card.body } });
-            }}
-          />
-        ) : null}
-        <IconButton theme={theme} icon="ExternalLink" size={16} accessibilityLabel="Open on GitHub" onPress={() => void openExternalUrl(card.url)} />
-        {/* Archiving leaves the issue, and an edit with it. */}
-        {!draft ? (
-          <View ref={moreRef}>
-            <IconButton theme={theme} icon="Ellipsis" size={16} accessibilityLabel="More" onPress={() => menu.open("more", moreRef.current)} />
-          </View>
-        ) : null}
-        <IconButton theme={theme} icon="X" size={16} accessibilityLabel="Close" onPress={leave} />
-      </HeaderRow>
+      {typing ? null : (
+        <HeaderRow theme={theme} padding={padding}>
+          {/* On a phone it's in Paseo's own header. */}
+          {compact ? null : <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13 }}>#{card.number}</Text>}
+          <RepoTag theme={theme} project={card.project} name={repoName(card)} />
+          <TaskProgress theme={theme} body={card.body} column={card.column} />
+          {writing ? <DraftBadge theme={theme} draft={writing} /> : null}
+          <View style={{ flex: 1 }} />
+          {!draft && !beingWritten ? (
+            <IconButton
+              theme={theme}
+              icon="Pencil"
+              size={16}
+              accessibilityLabel="Edit the title and description"
+              onPress={() => {
+                setTab("details");
+                setDraft({ title: card.title, body: plainLines(card.body), from: { title: card.title, body: card.body } });
+              }}
+            />
+          ) : null}
+          {compact ? null : <IconButton theme={theme} icon="ExternalLink" size={16} accessibilityLabel="Open on GitHub" onPress={() => void openExternalUrl(card.url)} />}
+          {/* Archiving leaves the issue, and an edit with it. */}
+          {!draft ? (
+            <View ref={moreRef}>
+              <IconButton theme={theme} icon="Ellipsis" size={16} accessibilityLabel="More" onPress={() => menu.open("more", moreRef.current)} />
+            </View>
+          ) : null}
+          {/* On a phone, Paseo's back button does this. */}
+          {compact ? null : <IconButton theme={theme} icon="X" size={16} accessibilityLabel="Close" onPress={leave} />}
+        </HeaderRow>
+      )}
       {wide ? (
         <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
           <View style={{ flex: 1, minWidth: 0 }}>
@@ -394,36 +423,31 @@ export function CardDetail({
           </ScrollView>
         </View>
       ) : (
-        // Keeps the chat field above the keyboard in the phone apps.
-        <KeyboardAvoidingView enabled={!isWeb} behavior="padding" style={{ flex: 1, minHeight: 0 }}>
+        // Keeps the field you type in above the keyboard.
+        <View style={{ flex: 1, minHeight: 0, paddingBottom: keyboard.clear }}>
           {editor ? null : heading}
-          {tab === "fields" && !editor ? (
-            <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding }}>
-              {details}
-            </ScrollView>
-          ) : editor || tab === "details" ? (
+          {editor || tab === "details" ? (
             <ScrollView key={card.key} style={{ flex: 1 }} contentContainerStyle={{ gap: 16, padding, paddingBottom: 48 }}>
               {editor ?? (
                 <>
+                  {fieldButtons}
+                  {done ? schedule ? <ScheduleBadge theme={theme} schedule={schedule} long /> : null : builder.button}
                   <PullRequests theme={theme} card={card} />
                   {body}
+                  <View style={{ gap: 2, paddingTop: 12, ...topLine }}>{facts}</View>
                 </>
               )}
             </ScrollView>
           ) : (
             <View style={{ flex: 1, minHeight: 0 }}>{conversation}</View>
           )}
-          {done || draft || tab === "build" ? null : (
-            // One of the two at a time takes the full width.
+          {tab === "details" && !done && !draft ? (
             <View style={{ gap: 8, padding: 12, ...topLine }}>
-              {tab === "chat" ? null : composer.status}
-              <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
-                {tab === "chat" || builder.open ? null : <View style={{ flex: 1, minWidth: 0 }}>{composer.field}</View>}
-                {tab === "chat" || builder.open || composer.folded ? <View style={tab === "chat" || builder.open ? { flex: 1 } : undefined}>{builder.button}</View> : null}
-              </View>
+              {composer.status}
+              {composer.field}
             </View>
-          )}
-        </KeyboardAvoidingView>
+          ) : null}
+        </View>
       )}
     </CardWindow>
   );
@@ -439,7 +463,7 @@ export function PendingCard({ theme, compact, project, name, onClose }: { theme:
       <HeaderRow theme={theme} padding={padding}>
         <RepoTag theme={theme} project={project} name={name} />
         <Text style={{ flex: 1, color: theme.colors.foregroundMuted, fontSize: 13 }}>Creating the issue…</Text>
-        <IconButton theme={theme} icon="X" size={16} accessibilityLabel="Close" onPress={onClose} />
+        {compact ? null : <IconButton theme={theme} icon="X" size={16} accessibilityLabel="Close" onPress={onClose} />}
       </HeaderRow>
       <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
         <View style={{ flex: 1, minWidth: 0 }}>
@@ -515,14 +539,17 @@ function CardWindow({
 }
 
 function HeaderRow({ theme, padding, children }: { theme: Theme; padding: number; children: ReactNode }) {
+  const touch = useContext(Touch);
   return (
     <View
       style={{
         flexDirection: "row",
         alignItems: "center",
-        gap: 10,
+        gap: touch ? 8 : 10,
         paddingHorizontal: padding,
-        paddingVertical: 12,
+        // The buttons are taller there.
+        paddingVertical: touch ? 2 : 12,
+        minHeight: touch ? 48 : undefined,
         borderBottomWidth: 1,
         borderBottomColor: theme.colors.border,
       }}
@@ -536,12 +563,11 @@ const TABS = [
   { id: "details", label: "Details" },
   { id: "chat", label: "Chat" },
   { id: "build", label: "Build" },
-  // Only where they don't fit beside the issue.
-  { id: "fields", label: "Fields" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 
 function TabBar({ theme, padding, tabs, tab, onChange }: { theme: Theme; padding: number; tabs: readonly (typeof TABS)[number][]; tab: Tab; onChange?(tab: Tab): void }) {
+  const touch = useContext(Touch);
   return (
     <View accessibilityRole="tablist" style={{ flexDirection: "row", gap: 20, paddingHorizontal: padding, borderBottomWidth: 1, borderBottomColor: theme.colors.border }}>
       {tabs.map(({ id, label }) => (
@@ -550,8 +576,9 @@ function TabBar({ theme, padding, tabs, tab, onChange }: { theme: Theme; padding
           accessibilityRole="tab"
           accessibilityLabel={label}
           accessibilityState={{ selected: tab === id }}
+          aria-selected={tab === id}
           onPress={() => onChange?.(id)}
-          style={{ paddingVertical: 10, borderBottomWidth: 2, borderBottomColor: tab === id ? theme.colors.accent : "transparent" }}
+          style={{ paddingVertical: touch ? 13 : 10, borderBottomWidth: 2, borderBottomColor: tab === id ? theme.colors.accent : "transparent" }}
         >
           <Text style={{ color: tab === id ? theme.colors.foreground : theme.colors.foregroundMuted, fontSize: 14, fontWeight: "500" }}>{label}</Text>
         </Pressable>
@@ -560,6 +587,8 @@ function TabBar({ theme, padding, tabs, tab, onChange }: { theme: Theme; padding
   );
 }
 
+// An edit you walked away from, per issue, so going back on a phone doesn't lose it.
+const edits = new Map<string, Draft>();
 type Draft = { title: string; body: string; from: { title: string; body: string } };
 
 // GitHub's web editor saves Windows line endings; a text field turns them into plain ones.

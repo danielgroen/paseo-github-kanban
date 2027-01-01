@@ -99,6 +99,59 @@ export function onDropFiles(onOver: (over: boolean) => void, onDrop: (files: Web
   };
 }
 
+type Viewport = { height: number; offsetTop: number; addEventListener(type: "resize" | "scroll", listener: () => void): void; removeEventListener(type: "resize" | "scroll", listener: () => void): void };
+const page = globalThis as unknown as {
+  innerHeight: number;
+  visualViewport?: Viewport;
+  scrollTo(x: number, y: number): void;
+  matchMedia?(query: string): { matches: boolean };
+  history: { length: number; back(): void };
+  document: {
+    addEventListener(type: "touchmove", listener: (event: TouchMove) => void, options: { passive: false }): void;
+    removeEventListener(type: "touchmove", listener: (event: TouchMove) => void): void;
+  };
+};
+type TouchMove = { cancelable: boolean; preventDefault(): void };
+
+// Calls back with the top edge of the on-screen keyboard, or null without one. A phone's
+// browser lays the keyboard over the page instead of making the page smaller.
+export function onWebKeyboard(onChange: (top: number | null) => void): () => void {
+  const viewport = isWeb ? page.visualViewport : undefined;
+  if (!viewport) return () => {};
+  // Anything less is the browser's own bar coming and going.
+  const open = () => page.innerHeight - viewport.height > 120;
+  const tell = () => onChange(open() ? viewport.offsetTop + viewport.height : null);
+  const resized = () => {
+    // Safari pushes the page up to show the field. We make room instead, so the top stays in view.
+    if (open()) page.scrollTo(0, 0);
+    tell();
+  };
+  viewport.addEventListener("resize", resized);
+  viewport.addEventListener("scroll", tell);
+  return () => {
+    viewport.removeEventListener("resize", resized);
+    viewport.removeEventListener("scroll", tell);
+  };
+}
+
+// A phone's or tablet's browser: there a finger that moves scrolls.
+export const isTouchWeb = isWeb && !!page.matchMedia?.("(pointer: coarse)").matches;
+
+// Keeps the browser from scrolling along with a card you drag.
+export function holdScroll(): () => void {
+  if (!isTouchWeb) return () => {};
+  const hold = (event: TouchMove) => event.cancelable && event.preventDefault();
+  page.document.addEventListener("touchmove", hold, { passive: false });
+  return () => page.document.removeEventListener("touchmove", hold);
+}
+
+// Paseo gives a plugin no way back, but the browser has one. False where there is none.
+export function goBack(): boolean {
+  if (!isWeb || page.history.length < 2) return false;
+  page.history.back();
+  return true;
+}
+
 declare const performance: { now(): number; getEntriesByType(type: "navigation"): { name: string }[] };
 declare const URL: new (url: string) => { pathname: string };
 

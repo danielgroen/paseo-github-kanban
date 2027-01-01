@@ -30,7 +30,6 @@ export function ListView({
   drafts,
   openKey,
   onOpen,
-  onChat,
   onArchive,
   onDoneMenu,
   onCreate,
@@ -43,7 +42,6 @@ export function ListView({
   drafts: Map<string, DraftStatus>;
   openKey: string | null;
   onOpen(key: string): void;
-  onChat(key: string): void;
   onArchive(key: string): void;
   onDoneMenu(button: View | null): void;
   onCreate?(): void;
@@ -93,7 +91,6 @@ export function ListView({
                     first={index === 0}
                     open={card.key === openKey}
                     onPress={() => onOpen(card.key)}
-                    onChat={() => onChat(card.key)}
                     onArchive={() => onArchive(card.key)}
                   />
                 ))}
@@ -117,7 +114,6 @@ function ListRow({
   first,
   open,
   onPress,
-  onChat,
   onArchive,
 }: {
   theme: Theme;
@@ -129,7 +125,6 @@ function ListRow({
   first: boolean;
   open: boolean;
   onPress(): void;
-  onChat(): void;
   onArchive(): void;
 }) {
   const muted = { color: theme.colors.foregroundMuted, fontSize: 12 };
@@ -168,7 +163,7 @@ function ListRow({
             <Text style={[muted, { flexShrink: 1 }]} numberOfLines={1}>
               {[shows("updated") && age, place].filter(Boolean).join(" · ")}
             </Text>
-            {shows("tasks") ? <TaskProgress theme={theme} body={card.body} /> : null}
+            {shows("tasks") ? <TaskProgress theme={theme} body={card.body} column={card.column} /> : null}
             {schedule ? <ScheduleBadge theme={theme} schedule={schedule} /> : null}
             {draft ? <DraftBadge theme={theme} draft={draft} /> : null}
           </View>
@@ -199,7 +194,7 @@ function ListRow({
           ) : null}
           {shows("tasks") ? (
             <View style={{ width: 56 }}>
-              <TaskProgress theme={theme} body={card.body} />
+              <TaskProgress theme={theme} body={card.body} column={card.column} />
             </View>
           ) : null}
           {shows("project") ? (
@@ -214,11 +209,11 @@ function ListRow({
           ) : null}
         </>
       )}
-      {/* Same slot either way so rows line up: start open cards, archive done ones. */}
-      {card.column !== "done" ? (
-        <IconButton theme={theme} icon="MessageCircle" accessibilityLabel={`Chat about ${ref}`} onPress={onChat} />
-      ) : (
+      {/* Only on done cards; a desktop keeps the space, so the columns line up. */}
+      {card.column === "done" ? (
         <IconButton theme={theme} icon="Archive" accessibilityLabel={`Archive ${ref}`} onPress={onArchive} />
+      ) : compact ? null : (
+        <View style={{ width: 22 }} />
       )}
     </Pressable>
   );

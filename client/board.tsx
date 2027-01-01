@@ -1,8 +1,8 @@
-import { openExternalUrl, type PluginSurfaceProps } from "@getpaseo/plugin/client";
+import { openExternalUrl, type PluginScreenProps } from "@getpaseo/plugin/client";
 import { Icon, Modal, ScrollView, useToast } from "@getpaseo/plugin/client/react-native";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Pressable, type ScrollView as Scroller, Text, View } from "react-native";
 import { type CardPatch, COLUMNS, type ColumnId, type DraftStatus, type Schedule } from "../shared/board";
 import { compareCards, type FilterId, matches, NO_FILTERS, SORTS, type SortId } from "../shared/filters";
 import { type FieldId, fieldsFor, toggleHidden } from "../shared/fields";
@@ -26,10 +26,11 @@ import {
   ScheduleBadge,
   TaskProgress,
   type Theme,
+  Touch,
   TypeTag,
 } from "./controls";
 import { type CardDrag, DragOverlay, Draggable, useCardDrag } from "./drag";
-import { FILTER_IDS, FilterBar, filterOptions, MenuButton } from "./filter-bar";
+import { ActiveFilters, FILTER_IDS, filterMenu, filterOptions, MenuButton, ToolButton } from "./filter-bar";
 import { ListView } from "./list-view";
 import { Menu, type MenuOption, useMenu } from "./menu";
 import { NewIssue } from "./new-issue";
@@ -47,15 +48,32 @@ import {
 } from "./use-boards";
 import { useBoardData } from "./use-board-data";
 import { usePrefs } from "./use-prefs";
+import { goBack, isWeb } from "./web";
 
 // Narrower than this and a column scrolls out of view instead of squeezing its cards.
 const MIN_COLUMN_WIDTH = 300;
 const COLUMN_GAP = 12;
 const BOARD_PADDING = 24;
+const PHONE_PADDING = 16;
+// What a phone shows of the next column.
+const PEEK = 24;
+const SNAP = { scrollSnapType: "x mandatory", scrollPaddingLeft: PHONE_PADDING } as object;
+const SNAP_COLUMN = { scrollSnapAlign: "start" } as object;
 
-type ViewMode = "board" | "list";
+// The column a phone was at, as the board loses it while an issue is open over it.
+let lastColumn = 0;
 
-export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) {
+// Each screen starts fresh: on a phone an issue, and the window for a new one, open as their own.
+export function BoardSurface(props: PluginScreenProps) {
+  const { issue, new: creating } = props.params;
+  return (
+    <Touch.Provider value={props.layout.compact}>
+      <BoardScreen key={issue ?? creating ?? ""} {...props} />
+    </Touch.Provider>
+  );
+}
+
+function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginScreenProps) {
   const toast = useToast();
   const { prefs, ready: prefsReady, update: updatePrefs } = usePrefs();
   const { view, sort, filters, hidden } = prefs;
@@ -78,18 +96,33 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
   const update = useUpdateCard(boardId ?? null, (error) => toast.error(`Couldn't save the change: ${errorMessage(error)}`));
   const drag = useCardDrag((card, column) => move.mutate({ card, column }));
 
-  const [openCard, setOpenCard] = useState<string | null>(null);
-  // Whether the open card was opened to talk about it.
-  const [chatting, setChatting] = useState(false);
-  const openIssue = (key: string, chat = false) => {
-    setChatting(chat);
-    setOpenCard(key);
+  const { compact } = layout;
+  // Opened as a screen of its own, so there is no board behind it.
+  const alone = compact && !!(params.issue || params.new);
+  const [openCard, setOpenCard] = useState<string | null>(params.issue ?? null);
+  const away = useRef(false);
+  const openOnPhone = (params: Record<string, string>) => {
+    lastColumn = inView;
+    away.current = true;
+    openScreen({ screenId: "board", params });
   };
-  const chatAbout = (key: string) => openIssue(key, true);
+  const openIssue = (key: string) => (compact ? openOnPhone({ issue: key }) : setOpenCard(key));
+  const close = () => {
+    if (alone) return void (goBack() || openScreen({ screenId: "board" }));
+    setOpenCard(null);
+    setCreating(false);
+  };
   const [clearingDone, setClearingDone] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const startCreating = boards.repos.length > 0 ? () => setCreating(true) : undefined;
-  const [compactColumn, setCompactColumn] = useState<ColumnId>("todo");
+  const [creating, setCreating] = useState(!!params.new);
+  const startCreating = boards.repos.length > 0 ? () => (compact ? openOnPhone({ new: "1" }) : setCreating(true)) : undefined;
+  // The column a phone shows, by its place.
+  const [inView, setInView] = useState(lastColumn);
+  const tabsRef = useRef<Scroller>(null);
+  useEffect(() => {
+    // Keeps its tab in view too.
+    if (inView >= COLUMNS.length / 2) tabsRef.current?.scrollToEnd({ animated: true });
+    else tabsRef.current?.scrollTo({ x: 0, animated: true });
+  }, [inView]);
   const menu = useMenu(drag.rootRef);
   const [boardWidth, setBoardWidth] = useState(0);
 
@@ -137,9 +170,9 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
       message: { padding: layout.compact ? 16 : 24, gap: 12, alignItems: "flex-start" as const },
       messageText: { color: theme.colors.foregroundMuted, fontSize: 14 },
       notice: { color: theme.colors.foregroundMuted, fontSize: 12, paddingHorizontal: layout.compact ? 16 : 24, paddingBottom: 8 },
-      columns: { gap: COLUMN_GAP, paddingHorizontal: BOARD_PADDING, paddingBottom: 16 },
-      tabs: { flexGrow: 0, paddingHorizontal: 16 },
-      tabsContent: { gap: 8, paddingBottom: 8 },
+      columns: { gap: COLUMN_GAP, paddingHorizontal: layout.compact ? PHONE_PADDING : BOARD_PADDING, paddingBottom: 16 },
+      tabs: { flexGrow: 0, flexShrink: 0, paddingHorizontal: 12 },
+      tabsContent: { gap: 2, paddingBottom: 8 },
     }),
     [theme, layout.compact],
   );
@@ -160,11 +193,19 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
     toast.show(`Archived ${done.length} done ${done.length === 1 ? "card" : "cards"}.`);
   };
 
-  const columnWidth = Math.max(
-    MIN_COLUMN_WIDTH,
-    Math.floor((boardWidth - 2 * BOARD_PADDING - (COLUMNS.length - 1) * COLUMN_GAP) / COLUMNS.length),
-  );
+  const columnWidth = compact
+    ? Math.max(0, boardWidth - PHONE_PADDING - COLUMN_GAP - PEEK)
+    : Math.max(MIN_COLUMN_WIDTH, Math.floor((boardWidth - 2 * BOARD_PADDING - (COLUMNS.length - 1) * COLUMN_GAP) / COLUMNS.length));
+  const step = columnWidth + COLUMN_GAP;
+  // Back from an issue, or turned on its side.
+  useEffect(() => {
+    if (!compact || boardWidth === 0) return;
+    drag.scrollerRef.current?.scrollTo({ x: lastColumn * step, animated: false });
+    setInView(lastColumn);
+    away.current = false;
+  }, [compact, boardWidth]);
 
+  const card = boards.cards.find((c) => c.key === openCard);
   let body: React.ReactNode;
   if (projects.isError) {
     body = <Message styles={styles} text={errorMessage(projects.error)} />;
@@ -172,7 +213,7 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
     body = <Message styles={styles} text="Add a git project in Paseo to see its GitHub issues here." />;
   } else if (gitHubBoards.isError && !gitHubBoards.data) {
     body = (
-      <Message styles={styles} text={`Couldn't load your GitHub projects: ${errorMessage(gitHubBoards.error)}`}>
+      <Message styles={styles} text={`Couldn't load your boards: ${errorMessage(gitHubBoards.error)}`}>
         <Button theme={theme} label="Try again" icon="RotateCw" onPress={() => gitHubBoards.refetch()} />
       </Message>
     );
@@ -184,6 +225,9 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
     );
   } else if (!boards.ready || !projects.data) {
     body = <Message styles={styles} text="Loading issues…" />;
+  } else if (alone) {
+    // Only when it isn't among the cards, for example after a link to an archived one.
+    body = card || creating ? null : <Message styles={styles} text="This issue isn't on the board any more." />;
   } else if (view === "list") {
     body = (
       <ListView
@@ -192,8 +236,7 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
         byColumn={byColumn}
         schedules={schedules}
         openKey={openCard}
-        onOpen={(key) => openIssue(key)}
-        onChat={chatAbout}
+        onOpen={openIssue}
         onArchive={archiveKey}
         onDoneMenu={(button) => menu.open("done", button)}
         drafts={drafts}
@@ -201,88 +244,120 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
         shows={shows}
       />
     );
-  } else if (layout.compact) {
-    body = (
-      <>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabs} contentContainerStyle={styles.tabsContent}>
-          {COLUMNS.map((column) => (
-            <ColumnTab
-              key={column.id}
-              theme={theme}
-              column={column.id}
-              title={column.title}
-              count={byColumn.get(column.id)!.length}
-              selected={compactColumn === column.id}
-              dropping={drag.hover === column.id && drag.dragging?.card.column !== column.id}
-              dropRef={drag.target(column.id)}
-              onPress={() => setCompactColumn(column.id)}
-            />
-          ))}
-        </ScrollView>
-        <Column
-          theme={theme}
-          cards={byColumn.get(compactColumn)!}
-          drafts={drafts}
-          onCreate={compactColumn === "todo" ? startCreating : undefined}
-          shows={shows}
-          schedules={schedules}
-          drag={drag}
-          openKey={null}
-          onOpen={(key) => openIssue(key)}
-          onChat={chatAbout}
-          onArchive={archiveKey}
-          compact
-        />
-      </>
-    );
   } else {
     body = (
-      <View ref={drag.viewportRef} style={{ flex: 1, minWidth: 0 }} onLayout={(e) => setBoardWidth(e.nativeEvent.layout.width)}>
-        <ScrollView
-          ref={drag.scrollerRef}
-          horizontal
-          // Touch would scroll the board away under a lifted card; a mouse can't.
-          scrollEnabled={layout.platform === "web" || !drag.active}
-          onScroll={(e) => drag.onScroll(e.nativeEvent.contentOffset.x)}
-          scrollEventThrottle={16}
-          style={{ flex: 1 }}
-          contentContainerStyle={styles.columns}
-        >
-          {COLUMNS.map((column) => (
-            <Column
-              key={column.id}
-              theme={theme}
-              column={column.id}
-              title={column.title}
-              width={columnWidth}
-              cards={byColumn.get(column.id)!}
-              drafts={drafts}
-              onCreate={column.id === "todo" ? startCreating : undefined}
-              shows={shows}
-              schedules={schedules}
-              drag={drag}
-              openKey={openCard}
-              onOpen={(key) => openIssue(key)}
-              onChat={chatAbout}
-              onArchive={archiveKey}
-              onDoneMenu={(button) => menu.open("done", button)}
-            />
-          ))}
-        </ScrollView>
-      </View>
+      <>
+        {compact ? (
+          <ScrollView ref={tabsRef} horizontal showsHorizontalScrollIndicator={false} style={styles.tabs} contentContainerStyle={styles.tabsContent}>
+            {COLUMNS.map((column, index) => (
+              <ColumnTab
+                key={column.id}
+                theme={theme}
+                column={column.id}
+                title={column.title}
+                count={byColumn.get(column.id)!.length}
+                selected={inView === index}
+                dropping={drag.hover === column.id && drag.dragging?.card.column !== column.id}
+                dropRef={drag.target(column.id, true)}
+                onPress={() => drag.scrollerRef.current?.scrollTo({ x: index * step, animated: true })}
+              />
+            ))}
+          </ScrollView>
+        ) : null}
+        <View ref={drag.viewportRef} style={{ flex: 1, minWidth: 0 }} onLayout={(e) => setBoardWidth(e.nativeEvent.layout.width)}>
+          <ScrollView
+            ref={drag.scrollerRef}
+            horizontal
+            showsHorizontalScrollIndicator={!compact}
+            // Touch would scroll the board away under a lifted card; a mouse can't.
+            scrollEnabled={isWeb || !drag.active}
+            onScroll={(e) => {
+              const { x } = e.nativeEvent.contentOffset;
+              drag.onScroll(x);
+              if (!compact || columnWidth === 0 || away.current) return;
+              lastColumn = Math.max(0, Math.min(COLUMNS.length - 1, Math.round(x / step)));
+              setInView(lastColumn);
+            }}
+            scrollEventThrottle={16}
+            // Comes to rest at a column, but not while a dragged card moves the board.
+            {...(compact && !isWeb ? { snapToInterval: step, decelerationRate: "fast" as const } : {})}
+            style={[{ flex: 1 }, compact && !drag.active ? SNAP : null]}
+            contentContainerStyle={styles.columns}
+          >
+            {COLUMNS.map((column) => (
+              <Column
+                key={column.id}
+                theme={theme}
+                column={column.id}
+                // On a phone the tabs say it.
+                title={compact ? undefined : column.title}
+                width={columnWidth}
+                cards={byColumn.get(column.id)!}
+                drafts={drafts}
+                onCreate={column.id === "todo" ? startCreating : undefined}
+                shows={shows}
+                schedules={schedules}
+                drag={drag}
+                openKey={openCard}
+                onOpen={openIssue}
+                onArchive={archiveKey}
+                onDoneMenu={(button) => menu.open("done", button)}
+              />
+            ))}
+          </ScrollView>
+        </View>
+      </>
     );
   }
 
-  const card = boards.cards.find((c) => c.key === openCard);
   const cardFields = boards.repos.find((r) => r.repo.nameWithOwner === card?.repo.nameWithOwner)?.fields;
   const updateCard = (patch: CardPatch, onSaved?: () => void) =>
     card && cardFields && update.mutate({ card, fields: cardFields, patch }, { onSuccess: onSaved });
+  const refresh = () => !boards.fetching && void boards.refetch();
+  const openOnGitHub = () => void openExternalUrl(boardUrl ?? "https://github.com/issues");
   const openMenu = menuContent();
-  function menuContent(): { options: MenuOption[]; selected: string[]; multiple?: boolean; onSelect(value: string): void; onClear?(): void } | null {
+  function menuContent(): { options: MenuOption[]; selected: string[]; multiple?: boolean; onSelect(value: string): void; onClear?(): void; back?: { label: string; onPress(): void } } | null {
     const id = menu.menu?.id;
     const filterId = FILTER_IDS.find((f) => f === id);
+    if (id === "filter") {
+      return {
+        options: filterMenu(filters, options),
+        selected: FILTER_IDS.filter((f) => filters[f].length > 0),
+        onSelect: menu.go,
+        onClear: () => updatePrefs({ filters: NO_FILTERS }),
+      };
+    }
+    if (id === "view") {
+      const icon = (name: string) => <Icon name={name} size={14} color={theme.colors.foregroundMuted} />;
+      const hiddenCount = fieldsFor(view).filter((field) => !shows(field.id)).length;
+      return {
+        options: [
+          { value: "board", label: "Board", icon: icon("Kanban") },
+          { value: "list", label: "List", icon: icon("List") },
+          { value: "sort", label: "Sort by", icon: icon("ArrowUpDown"), detail: SORTS.find((s) => s.id === sort.by)!.label, more: true, line: true },
+          { value: "reverse", label: "Reverse the order", icon: icon(sort.reverse ? "ArrowUpNarrowWide" : "ArrowDownWideNarrow") },
+          { value: "fields", label: "Fields", icon: icon("Eye"), detail: hiddenCount > 0 ? `${hiddenCount} hidden` : undefined, more: true },
+          // A desktop has buttons for these.
+          ...(compact
+            ? [
+                { value: "refresh", label: boards.fetching ? "Refreshing…" : "Refresh", icon: icon("RotateCw"), line: true },
+                { value: "github", label: "Open on GitHub", icon: icon("ExternalLink") },
+              ]
+            : []),
+        ],
+        selected: [view, ...(sort.reverse ? ["reverse"] : [])],
+        onSelect: (value) => {
+          if (value === "board" || value === "list") updatePrefs({ view: value });
+          else if (value === "reverse") updatePrefs({ sort: { ...sort, reverse: !sort.reverse } });
+          else if (value === "refresh") refresh();
+          else if (value === "github") openOnGitHub();
+          else menu.go(value);
+        },
+      };
+    }
     if (filterId) {
       return {
+        back: { label: "Filter", onPress: () => menu.go("filter") },
         options: options[filterId],
         selected: filters[filterId],
         multiple: true,
@@ -292,6 +367,7 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
     }
     if (id === "sort") {
       return {
+        back: { label: "View", onPress: () => menu.go("view") },
         options: SORTS.map((s) => ({ value: s.id, label: s.label })),
         selected: [sort.by],
         onSelect: (value) => updatePrefs({ sort: { by: value as SortId, reverse: false } }),
@@ -307,6 +383,7 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
     if (id === "fields") {
       const fields = fieldsFor(view);
       return {
+        back: { label: "View", onPress: () => menu.go("view") },
         options: fields.map((field) => ({ value: field.id, label: field.label })),
         selected: fields.map((field) => field.id).filter(shows),
         multiple: true,
@@ -320,7 +397,7 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
           { value: LABELS, label: "All issues, by kanban label" },
         ],
         selected: [boardId ?? LABELS],
-        // Another project has other repos and labels, so filters would only hide its cards.
+        // Another board has other projects and labels, so filters would only hide its cards.
         onSelect: (value) => value !== (boardId ?? LABELS) && updatePrefs({ board: value, filters: NO_FILTERS }),
       };
     }
@@ -344,88 +421,75 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
     boards.repos.length > 0 ? (
       <Text style={styles.muted}>
         {shown.length === cards.length ? shown.length : `${shown.length} of ${cards.length}`}{" "}
-        {cards.length === 1 ? "issue" : "issues"} · {repos.length} {repos.length === 1 ? "repo" : "repos"}
+        {cards.length === 1 ? "issue" : "issues"} · {repos.length} {repos.length === 1 ? "project" : "projects"}
         {elsewhere > 0 ? ` · ${elsewhere} open not on this board` : ""}
       </Text>
     ) : null;
 
   return (
     <View ref={drag.rootRef} style={styles.screen}>
-      <View style={styles.header}>
-        <View style={styles.titleBlock}>
-          <View accessibilityLabel="GitHub issues" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <GitHubIcon size={layout.compact ? 18 : 20} color={theme.colors.foreground} />
-            {layout.compact && canSwitch ? null : (
-              <Text style={styles.title} numberOfLines={1}>
-                Issues
-              </Text>
-            )}
-            {canSwitch ? (
-              <View style={{ flexShrink: 1, minWidth: 0 }}>
-                <MenuButton
-                  theme={theme}
-                  icon={layout.compact ? undefined : "SquareKanban"}
-                  label={projectBoards.find((b) => b.id === boardId)?.title ?? "All issues"}
-                  accessibilityLabel="Switch board"
-                  onOpen={(button) => menu.open("board", button)}
-                />
+      {alone ? null : (
+        <>
+          <View style={styles.header}>
+            <View style={styles.titleBlock}>
+              <View accessibilityLabel="GitHub issues" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <GitHubIcon size={layout.compact ? 18 : 20} color={theme.colors.foreground} />
+                {layout.compact && canSwitch ? null : (
+                  <Text style={styles.title} numberOfLines={1}>
+                    Issues
+                  </Text>
+                )}
+                {canSwitch ? (
+                  <View style={{ flexShrink: 1, minWidth: 0 }}>
+                    <MenuButton
+                      theme={theme}
+                      icon={layout.compact ? undefined : "SquareKanban"}
+                      label={projectBoards.find((b) => b.id === boardId)?.title ?? "All issues"}
+                      accessibilityLabel="Switch board"
+                      onOpen={(button) => menu.open("board", button)}
+                    />
+                  </View>
+                ) : null}
               </View>
+              {layout.compact ? null : summary}
+            </View>
+            {compact ? null : (
+              <>
+                <View style={styles.spacer} />
+                <IconButton theme={theme} icon="RotateCw" accessibilityLabel={boards.fetching ? "Refreshing" : "Refresh from GitHub"} onPress={refresh} />
+                <IconButton theme={theme} icon="ExternalLink" accessibilityLabel={boardUrl ? "Open this board on GitHub" : "Open your issues on GitHub"} onPress={openOnGitHub} />
+              </>
+            )}
+            {boards.repos.length > 0 ? (
+              <>
+                <ToolButton theme={theme} compact={compact} icon="ListFilter" label="Filter" count={FILTER_IDS.reduce((sum, id) => sum + filters[id].length, 0)} onOpen={(button) => menu.open("filter", button)} />
+                <ToolButton theme={theme} compact={compact} icon="SlidersHorizontal" label="View" onOpen={(button) => menu.open("view", button)} />
+              </>
             ) : null}
+            <Button
+              theme={theme}
+              // On a phone the board's name needs the room.
+              label={layout.compact ? undefined : "New issue"}
+              accessibilityLabel="New issue"
+              icon="Plus"
+              color={GREEN}
+              disabled={!startCreating}
+              onPress={() => startCreating?.()}
+            />
+            {layout.compact ? <View style={{ width: "100%" }}>{summary}</View> : null}
           </View>
-          {layout.compact ? null : summary}
-        </View>
-        {layout.compact ? null : <View style={styles.spacer} />}
-        <Button
-          theme={theme}
-          icon="ExternalLink"
-          label={layout.compact ? undefined : "Open on GitHub"}
-          accessibilityLabel={boardUrl ? "Open this board on GitHub" : "Open your issues on GitHub"}
-          disabled={boardId === undefined}
-          onPress={() => void openExternalUrl(boardUrl ?? "https://github.com/issues")}
-        />
-        <Button
-          theme={theme}
-          // On a phone the board's name needs the room.
-          label={layout.compact ? undefined : "New issue"}
-          accessibilityLabel="New issue"
-          icon="Plus"
-          color={GREEN}
-          disabled={!startCreating}
-          onPress={() => startCreating?.()}
-        />
-        {layout.compact ? <View style={{ width: "100%" }}>{summary}</View> : null}
-      </View>
 
-      {skipped.length > 0 ? (
-        <Text style={styles.notice} numberOfLines={2}>
-          Couldn't load {skipped.map((f) => `${f.project.projectDisplayName} (${errorMessage(f.error)})`).join(", ")}.
-        </Text>
-      ) : null}
+          {skipped.length > 0 ? (
+            <Text style={styles.notice} numberOfLines={2}>
+              Couldn't load {skipped.map((f) => `${f.project.projectDisplayName} (${errorMessage(f.error)})`).join(", ")}.
+            </Text>
+          ) : null}
 
-      {boards.repos.length > 0 ? (
-        <FilterBar
-          theme={theme}
-          compact={layout.compact}
-          filters={filters}
-          sort={sort}
-          options={options}
-          trailing={
-            <>
-              <IconButton
-                theme={theme}
-                icon="RotateCw"
-                accessibilityLabel={boards.fetching ? "Refreshing" : "Refresh from GitHub"}
-                onPress={() => !boards.fetching && void boards.refetch()}
-              />
-              <ViewToggle theme={theme} view={view} onChange={(next) => updatePrefs({ view: next })} />
-            </>
-          }
-          hiddenCount={fieldsFor(view).filter((field) => !shows(field.id)).length}
-          onOpen={menu.open}
-          onReverse={() => updatePrefs({ sort: { ...sort, reverse: !sort.reverse } })}
-          onReset={() => updatePrefs({ filters: NO_FILTERS })}
-        />
-      ) : null}
+          {boards.repos.length > 0 ? (
+            <ActiveFilters theme={theme} compact={compact} filters={filters} options={options} onRemove={toggleFilter} onReset={() => updatePrefs({ filters: NO_FILTERS })} />
+          ) : null}
+        </>
+      )}
 
       <View style={{ flex: 1, minHeight: 0 }}>{body}</View>
 
@@ -436,13 +500,17 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
           open={creating}
           targets={boards.repos}
           boardId={boardId ?? null}
-          onClose={() => setCreating(false)}
+          onClose={close}
           onCreated={async (project, card) => {
             // A refresh already under way doesn't know this issue yet and would take it off the board.
             await queryClient.cancelQueries({ queryKey: ["board", project.projectRootPath] });
             putCard(project, card);
           }}
-          onOpen={(key) => openIssue(key)}
+          onOpen={(key) => {
+            // In this same window, which on a phone is this same screen.
+            setCreating(false);
+            setOpenCard(key);
+          }}
         />
       ) : null}
 
@@ -470,69 +538,28 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
           schedule={schedules.get(card.key)}
           draft={drafts.get(card.key)}
           saving={update.isPending}
-          onClose={() => setOpenCard(null)}
+          onClose={close}
           onMove={(column) => move.mutate({ card, column })}
           onUpdate={updateCard}
           onOpenLabels={(button) => menu.open("card-labels", button)}
           boardId={boardId ?? null}
-          chatting={chatting}
           onOpenAgent={(agentId) => {
-            setOpenCard(null);
+            // On a phone, back then leads to the issue again.
+            if (!alone) setOpenCard(null);
             navigation?.openAgent({ agentId });
           }}
           onBuildStarted={() => move.mutate({ card, column: "in-progress" })}
           onArchive={() => {
-            setOpenCard(null);
+            close();
             archive.mutate(card);
             toast.show(`Archived ${cardRef(card)}. ${card.column === "done" ? "Remove the kanban:archived label" : "Reopen it"} on GitHub to bring it back.`);
           }}
         />
       ) : null}
 
-      {menu.menu && openMenu ? <Menu theme={theme} menu={menu.menu} {...openMenu} onClose={menu.close} /> : null}
+      {menu.menu && openMenu ? <Menu theme={theme} menu={menu.menu} {...openMenu} key={menu.menu.id} onClose={menu.close} /> : null}
 
       <DragOverlay drag={drag}>{(dragged) => <CardTile theme={theme} card={dragged} shows={shows} lifted />}</DragOverlay>
-    </View>
-  );
-}
-
-function ViewToggle({ theme, view, onChange }: { theme: Theme; view: ViewMode; onChange(view: ViewMode): void }) {
-  const options = [
-    { id: "board", icon: "Kanban", label: "Board view" },
-    { id: "list", icon: "List", label: "List view" },
-  ] as const;
-  return (
-    <View
-      style={{
-        flexDirection: "row",
-        gap: 2,
-        padding: 2,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: theme.colors.border,
-        backgroundColor: theme.colors.surface1,
-      }}
-    >
-      {options.map((option) => {
-        const selected = option.id === view;
-        return (
-          <Pressable
-            key={option.id}
-            accessibilityRole="button"
-            accessibilityLabel={option.label}
-            accessibilityState={{ selected }}
-            onPress={() => onChange(option.id)}
-            style={{
-              paddingHorizontal: 8,
-              paddingVertical: 6,
-              borderRadius: 6,
-              backgroundColor: selected ? theme.colors.surface2 : "transparent",
-            }}
-          >
-            <Icon name={option.icon} size={14} color={selected ? theme.colors.foreground : theme.colors.foregroundMuted} />
-          </Pressable>
-        );
-      })}
     </View>
   );
 }
@@ -564,48 +591,45 @@ function Column({
   drafts,
   drag,
   openKey,
-  compact,
   onOpen,
-  onChat,
   onArchive,
   onDoneMenu,
   onCreate,
   shows,
 }: {
   theme: Theme;
-  column?: ColumnId;
+  column: ColumnId;
   title?: string;
-  width?: number;
+  width: number;
   cards: BoardCard[];
   schedules: Map<string, Schedule>;
   drafts: Map<string, DraftStatus>;
   drag: CardDrag;
   openKey: string | null;
-  compact?: boolean;
   onOpen(key: string): void;
-  onChat(key: string): void;
   onArchive(key: string): void;
   onDoneMenu?(button: View | null): void;
   // Shows a tile for a new issue below the cards.
   onCreate?(): void;
   shows(field: FieldId): boolean;
 }) {
-  const dropping = !!column && drag.hover === column && drag.dragging?.card.column !== column;
+  const dropping = drag.hover === column && drag.dragging?.card.column !== column;
   return (
     <View
-      ref={column ? drag.target(column) : undefined}
+      ref={drag.target(column)}
       style={{
-        ...(width ? { width } : { flex: 1, minWidth: 0 }),
+        width,
+        ...SNAP_COLUMN,
         gap: 8,
         // Always bordered (transparent at rest) so highlighting a drop target doesn't shift the layout.
-        padding: compact ? 0 : 8,
+        padding: 8,
         borderRadius: 12,
-        borderWidth: compact ? 0 : 1,
+        borderWidth: 1,
         borderColor: dropping ? theme.colors.accent : "transparent",
-        backgroundColor: dropping ? theme.colors.surface1 : compact ? "transparent" : LANE_COLOR,
+        backgroundColor: dropping ? theme.colors.surface1 : LANE_COLOR,
       }}
     >
-      {column && title ? (
+      {title ? (
         <ColumnHeading
           theme={theme}
           column={column}
@@ -622,13 +646,10 @@ function Column({
         // Only as tall as its cards, so the tile follows the last one and stays in view when they scroll.
         style={onCreate ? { flexGrow: 0, flexShrink: 1 } : { flex: 1 }}
         scrollEnabled={!drag.active}
-        contentContainerStyle={{ gap: 8, paddingHorizontal: compact ? 16 : 0, paddingBottom: onCreate ? 0 : 16 }}
+        contentContainerStyle={{ gap: 8, paddingBottom: onCreate ? 0 : 16 }}
       >
-        {/* An empty column needs no text: the lane shows it's there. A phone has no lanes. */}
-        {cards.length === 0 && compact && !onCreate ? (
-          <View style={{ height: 96, borderRadius: 10, backgroundColor: LANE_COLOR }} />
-        ) : (
-          cards.map((card) => (
+        {/* An empty column needs no text: the lane shows it's there. */}
+        {cards.map((card) => (
             <Draggable key={card.key} drag={drag} card={card}>
               <CardTile
                 theme={theme}
@@ -638,17 +659,15 @@ function Column({
                 shows={shows}
                 open={card.key === openKey}
                 onPress={() => !drag.justDropped() && onOpen(card.key)}
-                onChat={() => onChat(card.key)}
                 onArchive={() => onArchive(card.key)}
                 onLongPress={drag.arm ? () => drag.arm!(card.key) : undefined}
                 onPressOut={drag.disarm}
               />
             </Draggable>
-          ))
-        )}
+          ))}
       </ScrollView>
       {onCreate ? (
-        <View style={{ flexShrink: 0, paddingHorizontal: compact ? 16 : 0, paddingBottom: compact ? 16 : 0 }}>
+        <View style={{ flexShrink: 0 }}>
           <NewIssueTile theme={theme} onPress={onCreate} />
         </View>
       ) : null}
@@ -667,7 +686,6 @@ function CardTile({
   onPress,
   onLongPress,
   onPressOut,
-  onChat,
   onArchive,
 }: {
   theme: Theme;
@@ -682,7 +700,6 @@ function CardTile({
   onPress?(): void;
   onLongPress?(): void;
   onPressOut?(): void;
-  onChat?(): void;
   onArchive?(): void;
 }) {
   const ref = cardRef(card);
@@ -711,9 +728,6 @@ function CardTile({
         </Text>
         <View style={{ flex: 1 }} />
         {schedule ? <ScheduleBadge theme={theme} schedule={schedule} /> : null}
-        {onChat && card.column !== "done" ? (
-          <IconButton theme={theme} icon="MessageCircle" accessibilityLabel={`Chat about ${ref}`} onPress={onChat} />
-        ) : null}
         {onArchive && card.column === "done" ? (
           <IconButton theme={theme} icon="Archive" accessibilityLabel={`Archive ${ref}`} onPress={onArchive} />
         ) : null}
@@ -725,7 +739,7 @@ function CardTile({
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 10, rowGap: 6 }}>
         {card.type && shows("type") ? <TypeTag type={card.type} size={14} /> : null}
         {card.priority && shows("priority") ? <PriorityTag priority={card.priority} /> : null}
-        {shows("tasks") ? <TaskProgress theme={theme} body={card.body} /> : null}
+        {shows("tasks") ? <TaskProgress theme={theme} body={card.body} column={card.column} /> : null}
         {(shows("labels") ? card.labels : []).map((label) => (
           <LabelPill key={label.name} theme={theme} name={label.name} color={label.color} />
         ))}
@@ -763,14 +777,15 @@ function ColumnTab({
       ref={dropRef}
       accessibilityRole="tab"
       accessibilityState={{ selected }}
+      aria-selected={selected}
       accessibilityLabel={`${title}, ${count} cards`}
       onPress={onPress}
       style={{
         flexDirection: "row",
         alignItems: "center",
         gap: 6,
-        paddingHorizontal: 12,
-        paddingVertical: 6,
+        minHeight: 40,
+        paddingHorizontal: 9,
         borderRadius: 999,
         borderWidth: 1,
         borderColor: dropping ? theme.colors.accent : "transparent",
