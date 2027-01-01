@@ -1,5 +1,5 @@
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { type ReactNode, useEffect, useMemo, useRef } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef } from "react";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import { Animated, Pressable, Text, View } from "react-native";
 import type { Card, ColumnId, DraftStatus, Schedule } from "../shared/board";
@@ -8,6 +8,10 @@ import { isWeb } from "./web";
 import { runAtLabel } from "../shared/time";
 
 export type Theme = PluginSurfaceProps["theme"];
+
+// On a phone, where a finger needs about 44 px.
+export const Touch = createContext(false);
+export const TOUCH_SIZE = 44;
 
 // Barely-there fill for column lanes and empty lists. Grey with a low alpha
 // shows up the same on light and dark themes.
@@ -81,6 +85,7 @@ export function Button({
   accessibilityLabel?: string;
   onPress(): void;
 }) {
+  const touch = useContext(Touch);
   const color = fill ? "#ffffff" : primary ? theme.colors.accentForeground : theme.colors.foreground;
   return (
     <Pressable
@@ -92,7 +97,9 @@ export function Button({
       style={({ pressed }) => ({
         flexDirection: "row",
         alignItems: "center",
+        justifyContent: "center",
         gap: 6,
+        ...(touch ? { minWidth: TOUCH_SIZE, minHeight: TOUCH_SIZE } : {}),
         paddingHorizontal: label ? 12 : 8,
         paddingVertical: 8,
         borderRadius: 8,
@@ -100,7 +107,7 @@ export function Button({
         opacity: disabled ? 0.5 : pressed ? 0.8 : 1,
       })}
     >
-      {icon ? <Icon name={icon} size={14} color={color} /> : null}
+      {icon ? <Icon name={icon} size={touch && !label ? 18 : 14} color={color} /> : null}
       {label ? <Text style={{ color, fontSize: 13, fontWeight: "500" }}>{label}</Text> : null}
     </Pressable>
   );
@@ -211,13 +218,15 @@ export function TypeTag({ type, size = 16 }: { type: { name: string; color: stri
 }
 
 // How far along the issue's task list is ("2/5"). Nothing without a task list.
-export function TaskProgress({ theme, body }: { theme: Theme; body: string }) {
+// In review everything should be ticked, so what is still open stands out there.
+export function TaskProgress({ theme, body, column }: { theme: Theme; body: string; column: ColumnId }) {
   const { done, total } = useMemo(() => taskProgress(body), [body]);
   if (total === 0) return null;
+  const color = column === "in-review" && done < total ? GITHUB_COLORS.ORANGE : theme.colors.foregroundMuted;
   return (
     <View accessibilityLabel={`${done} of ${total} tasks done`} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-      <Icon name="ListChecks" size={13} color={theme.colors.foregroundMuted} />
-      <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, fontVariant: ["tabular-nums"] }} selectable={false}>
+      <Icon name="ListChecks" size={13} color={color} />
+      <Text style={{ color, fontSize: 12, fontVariant: ["tabular-nums"] }} selectable={false}>
         {done}/{total}
       </Text>
     </View>
@@ -304,22 +313,26 @@ export function IconButton({
   accessibilityLabel: string;
   onPress(): void;
 }) {
+  // The small ones sit inside a card, which a big button would stretch.
+  const big = useContext(Touch) && size >= 16;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      hitSlop={8}
+      hitSlop={big ? 0 : 8}
       onPress={onPress}
       style={({ pressed }) => ({
         flexDirection: "row",
         alignItems: "center",
+        justifyContent: "center",
         gap: 4,
         padding: 4,
+        ...(big ? { minWidth: TOUCH_SIZE, minHeight: TOUCH_SIZE } : {}),
         borderRadius: 6,
         backgroundColor: pressed ? theme.colors.surface2 : "transparent",
       })}
     >
-      <Icon name={icon} size={size} color={theme.colors.foregroundMuted} />
+      <Icon name={icon} size={big ? 20 : size} color={theme.colors.foregroundMuted} />
       {label ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>{label}</Text> : null}
     </Pressable>
   );

@@ -1,9 +1,10 @@
 import { type AgentToolDefinition, defineAgentTool, type PluginHookPayload } from "@getpaseo/plugin/server";
 import { z } from "zod";
 import type { Card } from "../shared/board";
-import { GOAL_KEY, ISSUE_KEY, issueFromUrl, READ_TOOL, UPDATE_TOOL } from "../shared/chats";
+import { CHECK_TOOL, GOAL_KEY, ISSUE_KEY, issueFromUrl, READ_TOOL, UPDATE_TOOL } from "../shared/chats";
 import { joinSections } from "../shared/draft";
 import { sameText, type Text } from "../shared/edit";
+import { checkTasks, openTasks } from "../shared/tasks";
 import { readCard, updateCard } from "./board";
 import { draftFiles, endDraft } from "./drafts";
 import { gh } from "./gh";
@@ -80,9 +81,39 @@ const updateIssue = defineAgentTool({
   },
 });
 
-// Gives an agent in a discussion its two tools, each time its session opens.
+// One change to a task list at a time: an agent may send several at once, and each
+// saves the whole description.
+let checking: Promise<unknown> = Promise.resolve();
+
+const checkIssueTasks = defineAgentTool({
+  name: CHECK_TOOL,
+  title: "Tick off tasks",
+  description:
+    "Tick off items in the task list of this chat's GitHub issue, once they are really done. `tasks` holds the text of each item as the issue has it. With `done: false` they are unticked. Nothing else in the issue changes. Answers with what is still open.",
+  input: z.object({ tasks: z.array(z.string().trim().min(1)).min(1), done: z.boolean().optional() }),
+  async execute({ tasks, done = true }, { agent }) {
+    const { repo, number } = issueOf(agent);
+    const run = async () => {
+      const { title, body } = await readCard(repo, number, null);
+      const next = checkTasks(body, tasks, done);
+      if (next.body !== body) await updateCard({ repo, boardId: null, number, edit: { title, body: next.body, from: { title, body } } });
+      const left = openTasks(next.body);
+      const open = left.length > 0 ? `Still open:\n${left.map((task) => `- ${task}`).join("\n")}` : "Every task is ticked off.";
+      if (next.missing.length === 0) return { text: `Saved. ${open}` };
+      return { isError: true, text: `Not in the task list: ${next.missing.map((task) => JSON.stringify(task)).join(", ")}. The rest is saved. ${open}` };
+    };
+    const result = checking.then(run, run);
+    checking = result.catch(() => {});
+    return result;
+  },
+});
+
+// Gives an agent its tools, each time its session opens: a discussion can read and
+// change the issue, a build can only tick off tasks.
 export async function addIssueTools({ request }: PluginHookPayload<"agent.open.before">) {
-  if (request.metadata[GOAL_KEY] !== "discuss" || !issueFromUrl(request.metadata[ISSUE_KEY]) || !request.capabilities.tools) return;
-  const tools: AgentToolDefinition[] = [...request.tools, readIssue, updateIssue];
+  const goal = request.metadata[GOAL_KEY];
+  const own = goal === "discuss" ? [readIssue, updateIssue] : goal === "build" ? [checkIssueTasks] : [];
+  if (own.length === 0 || !issueFromUrl(request.metadata[ISSUE_KEY]) || !request.capabilities.tools) return;
+  const tools: AgentToolDefinition[] = [...request.tools, ...own];
   return { ...request, tools };
 }

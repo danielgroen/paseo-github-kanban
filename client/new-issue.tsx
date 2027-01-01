@@ -1,26 +1,29 @@
 import { useRpc } from "@getpaseo/plugin/client";
 import { Icon, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/react-native";
-import { useRef, useState } from "react";
-import { KeyboardAvoidingView, Pressable, Text, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Pressable, Text, View } from "react-native";
 import { type Card, createCardRpc } from "../shared/board";
 import { Button, dashed, errorMessage, GREEN, IconButton, inputStyle, PriorityTag, type Theme, TypeTag } from "./controls";
 import { PendingCard } from "./card-detail";
 import { useEscape } from "./escape";
+import { useKeyboardInset } from "./keyboard";
 import { MenuButton } from "./filter-bar";
 import { AttachmentThumbs, canAttach, useAttachments } from "./images";
 import { Menu, type MenuOption, useMenu } from "./menu";
 import type { PaseoProject } from "./paseo-types";
 import { RepoIcon } from "./repo-icon";
-import { useAgentPicker } from "./start-agent";
+import { unsent, useAgentPicker, useUnsent } from "./start-agent";
 import { boardCard, type BoardRepo, cardRef, useAddDraft } from "./use-boards";
 import { isWeb } from "./web";
 
 const FILL = { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 } as const;
 
+const UNSENT = "new issue";
+
 // A chat for new issues: type and send. Your message becomes an issue right away and
 // this window turns into its card, where you see what an agent makes of it.
 // You pick the project first, each time it opens: a wrong guess would go unnoticed.
-// Stays mounted while closed, so what you typed is still there when you return.
+// What you typed is still there when you return.
 export function NewIssue({
   theme,
   compact,
@@ -46,7 +49,8 @@ export function NewIssue({
   const createCard = useRpc(createCardRpc);
   const rootRef = useRef<View>(null);
   const menu = useMenu(rootRef);
-  const [text, setText] = useState("");
+  const keyboard = useKeyboardInset(rootRef);
+  const [text, setText] = useUnsent(UNSENT);
   const [picked, setPicked] = useState<string | null>(null);
   const [pickedLabels, setLabels] = useState<string[]>([]);
   const [pickedType, setType] = useState<string | null>(null);
@@ -54,6 +58,8 @@ export function NewIssue({
   // The message on its way to GitHub, while you wait for it. Closing the window stops the waiting only.
   const [sending, setSending] = useState(false);
   const waitingFor = useRef<object | null>(null);
+  // On a phone you can go back while it is being created.
+  useEffect(() => () => void (waitingFor.current = null), []);
   const attachments = useAttachments(open, toast.error, { text: true, drop: true });
   const chosen = targets.find((t) => t.project.projectId === picked);
   // Hooks need a project before there is a choice; nothing can be sent until then.
@@ -106,15 +112,17 @@ export function NewIssue({
       if (input.config) addDraft(card);
       await onCreated(project, card);
       if (waitingFor.current === mine) {
-        onClose();
+        setPicked(null);
+        setSending(false);
+        waitingFor.current = null;
         onOpen(card.key);
       } else toast.show(`Created ${cardRef(card)}.`);
-      if (!card.onBoard) toast.error(`Created ${cardRef(card)}, but couldn't add it to this GitHub project.`);
+      if (!card.onBoard) toast.error(`Created ${cardRef(card)}, but couldn't add it to this board.`);
     } catch (error) {
       if (waitingFor.current === mine) setSending(false);
       toast.error(`Couldn't create the issue: ${errorMessage(error)}`);
       // Back in the field, unless you're already typing the next one.
-      setText((current) => current || input.text);
+      setText(unsent.get(UNSENT) || input.text);
       setLabels((current) => (current.length > 0 ? current : input.labels));
       setType((current) => current ?? input.type);
       setPriority((current) => current ?? input.priority);
@@ -187,12 +195,12 @@ export function NewIssue({
           }}
         >
           <Text style={{ flex: 1, color: theme.colors.foreground, fontSize: 15, fontWeight: "600" }}>New issue</Text>
-          <IconButton theme={theme} icon="X" size={16} accessibilityLabel="Close" onPress={onClose} />
+          {compact ? null : <IconButton theme={theme} icon="X" size={16} accessibilityLabel="Close" onPress={onClose} />}
         </View>
         {!chosen ? (
           <ProjectTiles theme={theme} compact={compact} targets={projects} onPick={setPicked} />
         ) : (
-          <KeyboardAvoidingView enabled={!isWeb} behavior="padding" style={{ flex: 1, minHeight: 0 }}>
+          <View style={{ flex: 1, minHeight: 0, paddingBottom: keyboard.clear }}>
             <ScrollView
               style={{ flex: 1 }}
               contentContainerStyle={{ flexGrow: 1, gap: 16, padding: 16 }}
@@ -269,7 +277,7 @@ export function NewIssue({
                 </View>
               ) : null}
             </View>
-          </KeyboardAvoidingView>
+          </View>
         )}
         {attachments.over ? (
           <View style={{ ...FILL, pointerEvents: "none", padding: 12, backgroundColor: theme.colors.surface0, opacity: 0.95 }}>

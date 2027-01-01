@@ -5,7 +5,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, type RefObject, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { boardSettings, type Card, updateCardRpc } from "../shared/board";
-import { discussInstructions } from "../shared/chats";
+import { CHECK_TOOL, discussInstructions } from "../shared/chats";
 import { type AgentConfig, startAgent } from "../shared/start-agent";
 import { runAtLabel, schedulePresets } from "../shared/time";
 import { Button, errorMessage, GREEN, IconButton, inputStyle, ScheduleBadge, type Theme } from "./controls";
@@ -22,7 +22,10 @@ export function buildPrompt(card: Card, repo: string): string {
   return `Work on GitHub issue #${card.number} in ${repo}: ${card.title}
 The issue is attached.
 
+If the issue has a task list, keep it up to date: tick off each item with ${CHECK_TOOL} as soon as it is done. Without that tool, change "- [ ]" to "- [x]" with gh and leave the rest of the issue as it is.
+
 When you're done:
+Go through the task list once more. Tick off what is done. Leave the rest open, and say in the pull request what is open and why.
 Commit your work and open a pull request whose description includes "Closes #${card.number}".`;
 }
 
@@ -159,8 +162,8 @@ function choiceMenu(theme: Theme, menu: ReturnType<typeof useMenu>, choices: Cho
 }
 
 // What you typed per issue and didn't send, so closing the card doesn't lose it.
-const unsent = new Map<string, string>();
-function useUnsent(key: string) {
+export const unsent = new Map<string, string>();
+export function useUnsent(key: string) {
   const [text, setText] = useState(unsent.get(key) ?? "");
   const set = (value: string) => {
     if (value) unsent.set(key, value);
@@ -201,7 +204,7 @@ export function useChatField({
   waiting: boolean;
   onStarted(agentId: string): void;
   onShow(): void;
-}): { status: ReactNode; field: ReactNode; menu: ReactNode; typed: boolean; folded: boolean } {
+}): { status: ReactNode; field: ReactNode; menu: ReactNode; typed: boolean } {
   const paseo = usePaseo();
   const toast = useToast();
   const menu = useMenu(rootRef);
@@ -311,7 +314,6 @@ export function useChatField({
     field,
     menu: choiceMenu(theme, menu, agentChoices(picker)),
     typed: message.trim() !== "",
-    folded,
   };
 }
 
@@ -323,7 +325,6 @@ export function useBuild({
   rootRef,
   writing,
   built,
-  slim,
   onStarted,
   onShow,
 }: {
@@ -335,8 +336,6 @@ export function useBuild({
   writing: boolean;
   // There is a build already: the button then goes there.
   built: boolean;
-  // Beside the chat field, so with a short label.
-  slim: boolean;
   onStarted(agentId: string): void;
   onShow(): void;
 }): { button: ReactNode; menu: ReactNode; typed: boolean; open: boolean } {
@@ -412,10 +411,10 @@ export function useBuild({
           accessibilityState={{ disabled: off }}
           disabled={off}
           onPress={show ? onShow : run}
-          style={({ pressed }) => ({ ...(slim && !open ? { paddingHorizontal: 14 } : { flex: 1 }), flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 13, backgroundColor: GREEN, opacity: pressed ? 0.8 : 1 })}
+          style={({ pressed }) => ({ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 13, backgroundColor: GREEN, opacity: pressed ? 0.8 : 1 })}
         >
           <Icon name={show ? "ArrowRight" : open && later ? "Clock" : "Hammer"} size={16} color="#ffffff" />
-          <Text style={{ color: "#ffffff", fontSize: 15, fontWeight: "600" }}>{slim && !open && !pending ? "Build" : label}</Text>
+          <Text style={{ color: "#ffffff", fontSize: 15, fontWeight: "600" }}>{label}</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -427,7 +426,7 @@ export function useBuild({
             setWhen(NOW);
             setOpen(!open);
           }}
-          style={({ pressed }) => ({ width: 42, alignItems: "center", justifyContent: "center", backgroundColor: GREEN, opacity: pressed ? 0.8 : 1 })}
+          style={({ pressed }) => ({ width: 48, alignItems: "center", justifyContent: "center", backgroundColor: GREEN, opacity: pressed ? 0.8 : 1 })}
         >
           <Icon name={open ? "ChevronUp" : "ChevronDown"} size={16} color="#ffffff" />
         </Pressable>

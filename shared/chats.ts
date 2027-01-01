@@ -11,6 +11,9 @@ export const GOAL_KEY = "paseo-github-kanban.goal";
 export const READ_TOOL = "kanban_read_issue";
 export const UPDATE_TOOL = "kanban_update_issue";
 
+// The one thing an agent that builds can change in the issue.
+export const CHECK_TOOL = "kanban_check_tasks";
+
 // The issue behind a GitHub link, or null for anything else.
 export function issueFromUrl(url: unknown): { repo: string; number: number } | null {
   const match = typeof url === "string" ? /^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/issues\/(\d+)$/.exec(url) : null;

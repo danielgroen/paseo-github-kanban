@@ -1,11 +1,12 @@
 import type { Card } from "./board";
-import { type AgentGoal, GOAL_KEY, ISSUE_KEY, READ_TOOL, UPDATE_TOOL } from "./chats";
+import { type AgentGoal, CHECK_TOOL, GOAL_KEY, ISSUE_KEY, READ_TOOL, UPDATE_TOOL } from "./chats";
 
 export type AgentConfig = { provider: string; modeId?: string; systemPrompt?: string };
 type ToolPolicy = {
   preapproved: ({ kind: "tool"; name: string } | { kind: "mcp"; server: string; tool: string })[];
-  unmatched: "deny";
-  denyMessage: string;
+  // Left out, anything else goes the way the agent's own mode says.
+  unmatched?: "deny";
+  denyMessage?: string;
 };
 export type AgentImages = { data: string; mimeType: string }[];
 
@@ -93,7 +94,7 @@ export async function startAgent<Workspace, Config extends AgentConfig>(
       config:
         goal === "discuss"
           ? readOnly(config, "In this chat you can only read files and update the issue. Building happens in a separate chat.", [READ_TOOL, UPDATE_TOOL])
-          : config,
+          : { ...config, toolPolicy: { preapproved: [{ kind: "mcp", server: "paseo", tool: CHECK_TOOL }] } },
       prompt,
       images,
       metadata: { [ISSUE_KEY]: card.url, [GOAL_KEY]: goal },

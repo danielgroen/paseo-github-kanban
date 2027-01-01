@@ -1,5 +1,27 @@
 # Decisions
 
+## 2027-01-01: on a phone an issue is a screen, and the board one column wide
+
+- Paseo's back button leaves the screen it is on, and a window drawn over the board isn't one. So a phone opens an issue,
+  and the window for a new one, as a screen of its own with the issue in its link. A desktop keeps the window over the board.
+- Going back can't ask whether to keep an edit, so what you typed is kept instead.
+- Columns are side by side and you swipe between them. In a browser a finger that moves scrolls, so a card is lifted by a
+  long press there too.
+- The Build button isn't beside the chat field any more, nor below the chat: it took the room the keyboard leaves.
+- The keyboard is measured against the screen. A browser lays it over the page and does nothing else; in the phone apps
+  Paseo's own chat moves up by itself, so there the plugin must not do it a second time.
+- Filters, sorting, fields and the choice of view are under two buttons, Filter and View. Only filters that are on show.
+- A git project is called a project and a GitHub project a board, as both being "project" was confusing.
+
+## 2027-01-01: who builds ticks off the tasks
+
+Cards reached review with open tasks, and you couldn't tell whether the work or only the tick was missing.
+
+- The builder has one tool, which ticks items by their text. With a tool that saves the whole description, it could
+  overwrite a change made during the build.
+- An item that isn't done stays open and is explained in the pull request. Nothing stops a card with open tasks from going
+  to review: the count turns orange there instead.
+
 ## 2027-01-01: you can have an issue changed without leaving it
 
 - The message field is always below the issue, and sending keeps you there: often you only want to add something, not follow

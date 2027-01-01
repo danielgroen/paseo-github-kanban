@@ -1,11 +1,22 @@
 import { Icon, ScrollView } from "@getpaseo/plugin/client/react-native";
-import { type ReactNode, type RefObject, useState } from "react";
+import { type ReactNode, type RefObject, useContext, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
-import { CheckBox, inputStyle, type Theme } from "./controls";
+import { CheckBox, inputStyle, type Theme, Touch } from "./controls";
 import { measure } from "./drag";
 import { useEscape } from "./escape";
 
-export type MenuOption = { value: string; label: string; color?: string; icon?: ReactNode };
+export type MenuOption = {
+  value: string;
+  label: string;
+  color?: string;
+  icon?: ReactNode;
+  // What it is set to, at the end of the row.
+  detail?: string;
+  // Goes on to another menu in the same place.
+  more?: boolean;
+  // Starts a new group.
+  line?: boolean;
+};
 export type OpenMenu = { id: string; x: number; y: number; rootWidth: number; rootHeight: number };
 
 const WIDTH = 260;
@@ -33,6 +44,8 @@ export function useMenu(rootRef: RefObject<View | null>) {
   return {
     menu,
     close: () => setMenu(null),
+    // Another menu in the place of this one.
+    go: (id: string) => setMenu((current) => current && { ...current, id }),
     open: (id: string, button: View | null) => void anchorBelow(id, button, rootRef.current).then(setMenu),
   };
 }
@@ -47,6 +60,7 @@ export function Menu({
   multiple,
   onSelect,
   onClear,
+  back,
   onClose,
 }: {
   theme: Theme;
@@ -57,14 +71,18 @@ export function Menu({
   multiple?: boolean;
   onSelect(value: string): void;
   onClear?(): void;
+  // To the menu this one came from.
+  back?: { label: string; onPress(): void };
   onClose(): void;
 }) {
   const [query, setQuery] = useState("");
   useEscape(onClose);
+  const touch = useContext(Touch);
+  const row = touch ? 44 : 33;
   const shown = options.filter((option) => option.label.toLowerCase().includes(query.trim().toLowerCase()));
-  // Room for every option, about 33 px each, plus the search field and "Show all".
+  // Room for every option, plus the search field and "Show all".
   // A button low on the screen gets its menu moved up instead of cut short.
-  const wanted = Math.min(MAX_HEIGHT, options.length * 33 + (options.length > 8 ? 44 : 0) + (onClear ? 44 : 0) + 12);
+  const wanted = Math.min(MAX_HEIGHT, (options.length + (back ? 1 : 0)) * row + options.filter((option) => option.line).length * 9 + (options.length > 8 ? 44 : 0) + (onClear ? 44 : 0) + 12);
   const top = Math.max(MARGIN, Math.min(menu.y, menu.rootHeight - MARGIN - wanted));
   return (
     <View style={{ ...FILL, zIndex: 20 }}>
@@ -86,6 +104,17 @@ export function Menu({
         {/* See-through, so the cards below stay partly visible while filtering. */}
         <View style={[FILL, { borderRadius: 9 }, BLUR]} />
         <View style={{ ...FILL, borderRadius: 9, backgroundColor: theme.colors.surface1, opacity: 0.75 }} />
+        {back ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Back to ${back.label}`}
+            onPress={back.onPress}
+            style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: row, paddingHorizontal: 8 }}
+          >
+            <Icon name="ChevronLeft" size={14} color={theme.colors.foregroundMuted} />
+            <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13 }}>{back.label}</Text>
+          </Pressable>
+        ) : null}
         {options.length > 8 ? (
           // In a View, because a bare input is drawn below the see-through layer.
           <View>
@@ -95,7 +124,8 @@ export function Menu({
               onChangeText={setQuery}
               placeholder="Search"
               placeholderTextColor={theme.colors.foregroundMuted}
-              autoFocus
+              // On a phone the keyboard would cover the options.
+              autoFocus={!touch}
               style={[inputStyle(theme), { paddingVertical: 6, marginBottom: 4 }]}
             />
           </View>
@@ -104,33 +134,41 @@ export function Menu({
           {shown.map((option) => {
             const checked = selected.includes(option.value);
             return (
-              <Pressable
-                key={option.value}
-                accessibilityRole={multiple ? "checkbox" : "radio"}
-                accessibilityState={{ checked }}
-                accessibilityLabel={option.label}
-                onPress={() => {
-                  onSelect(option.value);
-                  if (!multiple) onClose();
-                }}
-                style={({ pressed }) => ({
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 8,
-                  paddingHorizontal: 8,
-                  paddingVertical: 8,
-                  borderRadius: 6,
-                  backgroundColor: pressed || (checked && !multiple) ? theme.colors.surface2 : "transparent",
-                })}
-              >
-                {multiple ? <CheckBox theme={theme} checked={checked} /> : null}
-                {option.icon}
-                {option.color ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: option.color }} /> : null}
-                <Text style={{ flex: 1, color: theme.colors.foreground, fontSize: 13 }} numberOfLines={1}>
-                  {option.label}
-                </Text>
-                {checked && !multiple ? <Icon name="Check" size={14} color={theme.colors.accent} /> : null}
-              </Pressable>
+              <View key={option.value} style={option.line ? { marginTop: 4, paddingTop: 4, borderTopWidth: 1, borderTopColor: theme.colors.border } : undefined}>
+                <Pressable
+                  accessibilityRole={option.more ? "button" : multiple ? "checkbox" : "radio"}
+                  accessibilityState={{ checked }}
+                  accessibilityLabel={option.detail ? `${option.label}: ${option.detail}` : option.label}
+                  onPress={() => {
+                    onSelect(option.value);
+                    if (!multiple && !option.more) onClose();
+                  }}
+                  style={({ pressed }) => ({
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 8,
+                    paddingHorizontal: 8,
+                    paddingVertical: 4,
+                    minHeight: row,
+                    borderRadius: 6,
+                    backgroundColor: pressed || (checked && !multiple && !option.more) ? theme.colors.surface2 : "transparent",
+                  })}
+                >
+                  {multiple ? <CheckBox theme={theme} checked={checked} /> : null}
+                  {option.icon}
+                  {option.color ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: option.color }} /> : null}
+                  <Text style={{ flex: 1, color: theme.colors.foreground, fontSize: 13 }} numberOfLines={1}>
+                    {option.label}
+                  </Text>
+                  {option.detail ? (
+                    <Text style={{ maxWidth: 120, color: checked ? theme.colors.accent : theme.colors.foregroundMuted, fontSize: 12 }} numberOfLines={1}>
+                      {option.detail}
+                    </Text>
+                  ) : null}
+                  {option.more ? <Icon name="ChevronRight" size={14} color={theme.colors.foregroundMuted} /> : null}
+                  {checked && !multiple && !option.more ? <Icon name="Check" size={14} color={theme.colors.accent} /> : null}
+                </Pressable>
+              </View>
             );
           })}
           {shown.length === 0 ? (
