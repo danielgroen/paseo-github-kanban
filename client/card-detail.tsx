@@ -298,7 +298,13 @@ export function CardDetail({
   );
   // The same fields as buttons, where there is no room for a sidebar.
   const fieldButtons = (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+    // One line to the edge of the screen, which shows that there is more.
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      style={{ flexGrow: 0, flexShrink: 0, marginHorizontal: -padding }}
+      contentContainerStyle={{ gap: 8, paddingHorizontal: padding }}
+    >
       <MenuButton theme={theme} icon={<StatusDot theme={theme} column={card.column} />} label={COLUMNS.find(({ id }) => id === card.column)!.title} accessibilityLabel="Status" onOpen={change("status")} />
       {fields.priorities.length > 0 ? (
         <MenuButton theme={theme} icon={card.priority ? <PriorityTag priority={card.priority} /> : "Flag"} label={card.priority?.name ?? "Add priority"} accessibilityLabel="Priority" onOpen={change("priority")} />
@@ -307,7 +313,7 @@ export function CardDetail({
         <MenuButton theme={theme} icon={card.type ? <TypeTag type={card.type} /> : "Shapes"} label={card.type?.name ?? "Add type"} accessibilityLabel="Type" onOpen={change("type")} />
       ) : null}
       <MenuButton theme={theme} icon="Tag" label={card.labels.map(({ name }) => name).join(", ") || "Add label"} accessibilityLabel="Labels" onOpen={onOpenLabels} />
-    </View>
+    </ScrollView>
   );
 
   const conversation =

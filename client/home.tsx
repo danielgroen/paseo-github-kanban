@@ -17,7 +17,7 @@ export function BoardSidebarItem({ theme, currentScreen, openScreen }: PluginSid
   const home = ready && settings.values.home;
   const open = () => openScreen({ screenId: "board" });
   useEffect(() => {
-    if (ready && openedAtHome() && home) open();
+    if (ready) void openedAtHome().then((atHome) => atHome && home && open());
   }, [ready]);
   const active = currentScreen?.screenId === "board";
   // While the board is open it does the polling.
@@ -51,7 +51,7 @@ export function BoardSettings({ theme }: PluginSurfaceProps) {
         <SettingsCard>
           <SettingsSwitch
             label="Open Kanban when Paseo starts"
-            hint="In the browser and the desktop app. A link to a chat still opens that chat."
+            hint="A link to a chat still opens that chat. On a phone, returning to the app leaves you where you were."
             value={ready && settings.values.home}
             disabled={!ready}
             onValueChange={(home) => ready && void settings.save({ ...settings.values, home }, settings.revision)}

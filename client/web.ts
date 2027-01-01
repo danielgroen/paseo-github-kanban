@@ -1,4 +1,4 @@
-import { Platform } from "react-native";
+import { Linking, Platform } from "react-native";
 
 // The only DOM this plugin touches. The bundle also runs on iOS and Android,
 // so tsconfig leaves out the DOM lib and every export is a no-op off the web.
@@ -109,6 +109,8 @@ const page = globalThis as unknown as {
   document: {
     addEventListener(type: "touchmove", listener: (event: TouchMove) => void, options: { passive: false }): void;
     removeEventListener(type: "touchmove", listener: (event: TouchMove) => void): void;
+    addEventListener(type: "pointerdown", listener: (event: { target: unknown }) => void, capture: true): void;
+    removeEventListener(type: "pointerdown", listener: (event: { target: unknown }) => void, capture: true): void;
   };
 };
 type TouchMove = { cancelable: boolean; preventDefault(): void };
@@ -134,6 +136,15 @@ export function onWebKeyboard(onChange: (top: number | null) => void): () => voi
   };
 }
 
+// Calls back when you press next to `view`, which is a DOM element here: Paseo's own
+// header and sidebar are out of reach for anything the plugin draws.
+export function onPressBeside(view: unknown, onPress: () => void): () => void {
+  if (!isWeb) return () => {};
+  const listener = (event: { target: unknown }) => !(view as { contains(target: unknown): boolean } | null)?.contains(event.target) && onPress();
+  page.document.addEventListener("pointerdown", listener, true);
+  return () => page.document.removeEventListener("pointerdown", listener, true);
+}
+
 // A phone's or tablet's browser: there a finger that moves scrolls.
 export const isTouchWeb = isWeb && !!page.matchMedia?.("(pointer: coarse)").matches;
 
@@ -156,12 +167,15 @@ declare const performance: { now(): number; getEntriesByType(type: "navigation")
 declare const URL: new (url: string) => { pathname: string };
 
 // Whether Paseo was just opened at its start page, rather than at a link to a
-// chat. True once per page load: a plugin update runs this code again, and must
-// not take you away from what you're doing.
-export function openedAtHome(): boolean {
+// chat. True once per page load, or per start of a phone app: a plugin update runs
+// this code again, and must not take you away from what you're doing.
+const loadedAt = Date.now();
+export async function openedAtHome(): Promise<boolean> {
   const page = globalThis as { kanbanStarted?: boolean };
-  if (!isWeb || page.kanbanStarted) return false;
+  if (page.kanbanStarted) return false;
   page.kanbanStarted = true;
+  // The app goes to your last chat by itself, so only a link says you wanted one.
+  if (!isWeb) return Date.now() - loadedAt < 20_000 && !(await Linking.getInitialURL().catch(() => null));
   const opened = performance.getEntriesByType("navigation")[0];
   return !!opened && new URL(opened.name).pathname === "/" && performance.now() < 20_000;
 }

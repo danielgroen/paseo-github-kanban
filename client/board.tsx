@@ -240,7 +240,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
         onArchive={archiveKey}
         onDoneMenu={(button) => menu.open("done", button)}
         drafts={drafts}
-        onCreate={startCreating}
+        onCreate={compact ? undefined : startCreating}
         shows={shows}
       />
     );
@@ -294,7 +294,8 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
                 width={columnWidth}
                 cards={byColumn.get(column.id)!}
                 drafts={drafts}
-                onCreate={column.id === "todo" ? startCreating : undefined}
+                // A phone has the button at the top, and no room for both.
+                onCreate={column.id === "todo" && !compact ? startCreating : undefined}
                 shows={shows}
                 schedules={schedules}
                 drag={drag}
@@ -476,7 +477,6 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
               disabled={!startCreating}
               onPress={() => startCreating?.()}
             />
-            {layout.compact ? <View style={{ width: "100%" }}>{summary}</View> : null}
           </View>
 
           {skipped.length > 0 ? (
