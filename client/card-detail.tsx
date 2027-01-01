@@ -1,22 +1,21 @@
 import { openExternalUrl } from "@getpaseo/plugin/client";
-import { copyText, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/react-native";
-import { SettingsCard, SettingsSelect } from "@getpaseo/plugin/client/ui";
+import { copyText, Icon, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/react-native";
 import { type ReactNode, type RefObject, useRef, useState } from "react";
 import { KeyboardAvoidingView, Pressable, Text, View } from "react-native";
-import { type CardPatch, COLUMNS, type ColumnId, type DraftStatus, type Fields, type Option, type Schedule } from "../shared/board";
+import { type CardPatch, COLUMNS, type ColumnId, type DraftStatus, type Fields, type Schedule } from "../shared/board";
 import { timeAgo } from "../shared/time";
-import { Button, DraftBadge, IconButton, inputStyle, LabelPill, ScheduleBadge, Skeleton, TaskProgress, type Theme } from "./controls";
+import { Button, columnColor, DraftBadge, IconButton, inputStyle, LabelPill, PriorityTag, ScheduleBadge, Skeleton, TaskProgress, type Theme, TypeTag } from "./controls";
 import { useEscape } from "./escape";
 import { IssueBody } from "./issue-body";
-import { IssueChat, SkeletonLines, StartingChat, useIssueChats, useShownChat } from "./issue-chats";
+import { IssueChat, SkeletonLines, StartingChat, TurnWatcher, useIssueChats, useShownChat } from "./issue-chats";
+import { Menu, type MenuOption, useMenu } from "./menu";
 import { PullRequests, usePulls } from "./pull-request";
-import { RepoTag } from "./repo-icon";
-import { useBuild, useDiscussion } from "./start-agent";
+import { RepoIcon, RepoTag } from "./repo-icon";
+import { useBuild, useChatField } from "./start-agent";
 import type { PaseoProject } from "./paseo-types";
 import { type BoardCard, repoName } from "./use-boards";
 import { isWeb } from "./web";
 
-const NONE = "none";
 const FILL = { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 } as const;
 
 // From this width the fields get their own column beside the description.
@@ -42,7 +41,7 @@ export function CardDetail({
   fields,
   board,
   boardId,
-  discuss,
+  chatting,
   schedule,
   draft: writing,
   saving,
@@ -62,7 +61,7 @@ export function CardDetail({
   board: string | null;
   boardId: string | null;
   // Opened to talk about the issue.
-  discuss: boolean;
+  chatting: boolean;
   schedule?: Schedule;
   // Set while an agent writes up this new issue, or when that failed.
   draft?: DraftStatus;
@@ -82,31 +81,44 @@ export function CardDetail({
   const [draft, setDraft] = useState<Draft | null>(null);
   // Asking whether an edit may be thrown away.
   const [discarding, setDiscarding] = useState(false);
-  const labelsRef = useRef<View>(null);
   const wide = width >= TWO_COLUMNS;
   const padding = compact ? 16 : 32;
   const done = card.column === "done";
   const rootRef = useRef<View>(null);
+  const moreRef = useRef<View>(null);
   const branches = usePulls(card).data?.pulls.map((pull) => pull.branch) ?? [];
-  const discussions = useIssueChats(card, "discuss", branches);
+  const chats = useIssueChats(card, "discuss", branches);
   const builds = useIssueChats(card, "build", branches);
-  const { shown: discussion, pick: pickDiscussion } = useShownChat(discussions);
+  const { shown: chat, pick: pickChat } = useShownChat(chats);
   const { shown: build, pick: pickBuild } = useShownChat(builds);
-  const [picked, setTab] = useState<Tab>(discuss ? "discussion" : "details");
-  const tabs = TABS.filter(({ id }) => id === "details" || (id === "build" ? build !== null : !done || discussion !== null));
-  const tab = tabs.some(({ id }) => id === picked) ? picked : "details";
-  // Until you choose, the discussion shows unless there is a message you didn't send.
-  const [starting, setStarting] = useState<boolean | null>(null);
+  const menu = useMenu(rootRef);
+  const [picked, setPicked] = useState<Tab>(chatting ? "chat" : "details");
+  const exists: Record<Tab, boolean> = { details: true, chat: !done || chat !== null, build: build !== null, fields: !wide };
+  const tabs = TABS.filter(({ id }) => exists[id]);
+  const tab = exists[picked] ? picked : "details";
+  // You asked for a new chat beside the one there is.
+  const [another, setAnother] = useState(false);
+  const setTab = (next: Tab) => {
+    setAnother(false);
+    setPicked(next);
+  };
   const beingWritten = !!writing && !writing.error;
-  const composer = useDiscussion({
+  const chatShown = tab === "chat" && chat !== null && !another;
+  const composer = useChatField({
     theme,
     compact,
     card,
     rootRef,
-    active: tab === "discussion" && !draft,
+    // In the chat itself, Paseo's own field takes over.
+    active: !draft && !done && tab !== "build" && !chatShown,
+    focus: tab === "chat",
+    slim: !wide && tab !== "chat",
+    agentId: another ? null : chat,
+    waiting: beingWritten && chat === null,
+    onShow: () => setTab("chat"),
     onStarted: (agentId) => {
-      pickDiscussion(agentId);
-      setStarting(false);
+      pickChat(agentId);
+      setAnother(false);
     },
   });
   const builder = useBuild({
@@ -116,6 +128,7 @@ export function CardDetail({
     rootRef,
     writing: beingWritten,
     built: build !== null,
+    slim: !wide && tab !== "chat",
     onShow: () => setTab("build"),
     onStarted: (agentId) => {
       pickBuild(agentId);
@@ -124,7 +137,6 @@ export function CardDetail({
     },
   });
   const typed = composer.typed || builder.typed;
-  const showDiscussion = discussion !== null && !(starting ?? composer.typed);
   const changed = !!draft && (draft.title.trim() !== draft.from.title || draft.body !== plainLines(draft.from.body));
   const stopEditing = () => {
     setDraft(null);
@@ -212,94 +224,85 @@ export function CardDetail({
       </View>
     </View>
   ) : null;
+  const openMenu = menu.menu && menus()[menu.menu.id];
+  function menus(): Record<string, { options: MenuOption[]; selected: string[]; onSelect(value: string): void }> {
+    const none = { value: "", label: "None" };
+    return {
+      status: {
+        options: COLUMNS.map(({ id, title }) => ({ value: id, label: title, icon: <StatusDot theme={theme} column={id} /> })),
+        selected: [card.column],
+        onSelect: (value) => value !== card.column && onMove(value as ColumnId),
+      },
+      priority: {
+        options: [none, ...fields.priorities.map((option) => ({ value: option.name, label: option.name, icon: <PriorityTag priority={option} /> }))],
+        selected: [card.priority?.name ?? ""],
+        onSelect: (value) => value !== (card.priority?.name ?? "") && onUpdate({ priority: value || null }),
+      },
+      type: {
+        options: [none, ...fields.types.map((option) => ({ value: option.name, label: option.name, icon: <TypeTag type={option} /> }))],
+        selected: [card.type?.name ?? ""],
+        onSelect: (value) => value !== (card.type?.name ?? "") && onUpdate({ type: value || null }),
+      },
+      more: {
+        options: [
+          { value: "copy", label: "Copy link", icon: <Icon name="Link" size={14} color={theme.colors.foregroundMuted} /> },
+          { value: "archive", label: done ? "Archive" : "Archive as not planned", icon: <Icon name="Archive" size={14} color={theme.colors.foregroundMuted} /> },
+        ],
+        selected: [],
+        onSelect: (value) => void (value === "copy" ? copyLink() : onArchive()),
+      },
+    };
+  }
+  const change = (id: string) => (row: View | null) => !saving && menu.open(id, row);
   const details = (
-    <>
-      {/* Hidden while editing: these leave the issue, and the draft with it. */}
-      {!draft ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-          {!done ? <Button theme={theme} label="Close issue" icon="CircleCheck" onPress={() => onMove("done")} /> : null}
-          <Button theme={theme} label="Archive" icon="Archive" onPress={onArchive} />
-        </View>
-      ) : null}
+    <View style={{ gap: 2 }}>
       {/* Otherwise the build button shows it. */}
       {done && schedule ? <ScheduleBadge theme={theme} schedule={schedule} long /> : null}
-
-      <SettingsCard>
-        <SettingsSelect
-          label="Status"
-          value={card.column}
-          options={COLUMNS.map((column) => ({ value: column.id, label: column.title }))}
-          onValueChange={(column) => column !== card.column && onMove(column)}
-        />
-        <OptionSelect
-          label="Priority"
-          options={fields.priorities}
-          value={card.priority}
-          disabled={saving}
-          onChange={(priority) => onUpdate({ priority })}
-        />
-        <OptionSelect label="Type" options={fields.types} value={card.type} disabled={saving} onChange={(type) => onUpdate({ type })} />
-      </SettingsCard>
-
-      <Field theme={theme} label="Labels">
-        <View ref={labelsRef} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-          {card.labels.map((label) => (
-            <LabelPill key={label.name} theme={theme} name={label.name} color={label.color} />
-          ))}
-          <IconButton
-            theme={theme}
-            icon="Plus"
-            label={card.labels.length === 0 ? "Add" : undefined}
-            accessibilityLabel="Change labels"
-            onPress={() => onOpenLabels(labelsRef.current)}
-          />
-        </View>
-      </Field>
-      <Field theme={theme} label="Repo">
-        <View style={{ flexDirection: "row" }}>
-          <RepoTag theme={theme} project={card.project} name={repoName(card)} />
-        </View>
-      </Field>
-      {board ? (
-        <Field theme={theme} label="Project">
-          <Text style={text}>{board}</Text>
-        </Field>
+      <FieldRow theme={theme} label="Status" value={COLUMNS.find(({ id }) => id === card.column)!.title} onPress={change("status")}>
+        <StatusDot theme={theme} column={card.column} />
+      </FieldRow>
+      {fields.priorities.length > 0 ? (
+        <FieldRow theme={theme} label="Priority" value={card.priority?.name} onPress={change("priority")}>
+          {card.priority ? <PriorityTag priority={card.priority} /> : null}
+        </FieldRow>
       ) : null}
-      {card.assignees.length > 0 ? (
-        <Field theme={theme} label="Assignees">
-          <Text style={text}>{card.assignees.map((login) => `@${login}`).join(", ")}</Text>
-        </Field>
+      {fields.types.length > 0 ? (
+        <FieldRow theme={theme} label="Type" value={card.type?.name} onPress={change("type")}>
+          {card.type ? <TypeTag type={card.type} /> : null}
+        </FieldRow>
       ) : null}
-      <Field theme={theme} label="Updated">
-        <Text style={text}>{ago(card.updatedAt)}</Text>
-      </Field>
-      <Field theme={theme} label="Created">
-        <Text style={text}>{ago(card.createdAt)}</Text>
-      </Field>
-      <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 17 }}>
-        {done
-          ? "Archive hides this card with the kanban:archived label; the issue stays closed as completed."
-          : "Archive closes the issue as not planned and hides it. Reopen it on GitHub to bring it back."}
-      </Text>
-    </>
+      <FieldRow theme={theme} label="Labels" value={card.labels.map(({ name }) => name).join(", ") || undefined} onPress={onOpenLabels}>
+        {card.labels.length === 0 ? null : card.labels.map((label) => (
+          <LabelPill key={label.name} theme={theme} name={label.name} color={label.color} />
+        ))}
+      </FieldRow>
+      {card.assignees.length > 0 ? <FieldRow theme={theme} label="Assignees" value={card.assignees.map((login) => `@${login}`).join(", ")} /> : null}
+      <View style={{ height: 1, marginVertical: 8, backgroundColor: theme.colors.border }} />
+      <FieldRow theme={theme} label="Repo" value={repoName(card)}>
+        <RepoIcon project={card.project} name={repoName(card)} />
+      </FieldRow>
+      {board ? <FieldRow theme={theme} label="Project" value={board} /> : null}
+      <FieldRow theme={theme} label="Updated" value={ago(card.updatedAt)} />
+      <FieldRow theme={theme} label="Created" value={ago(card.createdAt)} />
+    </View>
   );
 
-  const chat =
+  const conversation =
     tab === "build" && build ? (
       <>
         <PullRequests theme={theme} card={card} padding={12} />
         <IssueChat theme={theme} card={card} agentId={build} chats={builds} onPick={pickBuild} onOpen={onOpenAgent} />
       </>
-    ) : showDiscussion ? (
-      <IssueChat theme={theme} card={card} agentId={discussion} chats={discussions} onPick={pickDiscussion} onOpen={onOpenAgent} onNew={done ? undefined : () => setStarting(true)} />
+    ) : chatShown ? (
+      <IssueChat theme={theme} card={card} agentId={chat} chats={chats} onPick={pickChat} onOpen={onOpenAgent} onNew={done ? undefined : () => setAnother(true)} />
     ) : beingWritten ? (
       // What you typed: the issue still holds it.
       <StartingChat theme={theme} text={card.body || card.title} />
     ) : (
       <>
-        {discussion ? (
+        {chat ? (
           <View style={{ flexDirection: "row", paddingHorizontal: 12, paddingTop: 8 }}>
-            <IconButton theme={theme} icon="ArrowLeft" label="Back to the discussion" accessibilityLabel="Back to the discussion" onPress={() => setStarting(false)} />
+            <IconButton theme={theme} icon="ArrowLeft" label="Back to the chat" accessibilityLabel="Back to the chat" onPress={() => setAnother(false)} />
           </View>
         ) : null}
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 6, padding: 16 }}>
@@ -308,9 +311,10 @@ export function CardDetail({
             The agent reads the code and keeps the issue up to date with what you decide. Happy with it? Start the build.
           </Text>
         </View>
-        {composer.field}
+        <View style={{ padding: 12 }}>{composer.field}</View>
       </>
     );
+  const topLine = { borderTopWidth: 1, borderTopColor: theme.colors.border };
   const heading = (
     <View style={{ gap: 10, paddingTop: compact ? 14 : 24 }}>
       <View style={{ paddingHorizontal: padding }}>{title}</View>
@@ -327,8 +331,13 @@ export function CardDetail({
       // A stray click doesn't throw away what you typed for an agent.
       onPressOutside={() => !typed && leave()}
       onSize={setSize}
-      overlay={composer.menu ?? builder.menu}
+      overlay={
+        openMenu && menu.menu ? <Menu theme={theme} menu={menu.menu} {...openMenu} onClose={menu.close} /> : (composer.menu ?? builder.menu)
+      }
     >
+      {[...chats, ...builds].map((ref) => (
+        <TurnWatcher key={ref.key} card={card} chat={ref} />
+      ))}
       <HeaderRow theme={theme} padding={padding}>
         <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13 }}>#{card.number}</Text>
         <RepoTag theme={theme} project={card.project} name={repoName(card)} />
@@ -347,8 +356,13 @@ export function CardDetail({
             }}
           />
         ) : null}
-        <IconButton theme={theme} icon="Link" size={16} accessibilityLabel="Copy the GitHub link" onPress={copyLink} />
         <IconButton theme={theme} icon="ExternalLink" size={16} accessibilityLabel="Open on GitHub" onPress={() => void openExternalUrl(card.url)} />
+        {/* Archiving leaves the issue, and an edit with it. */}
+        {!draft ? (
+          <View ref={moreRef}>
+            <IconButton theme={theme} icon="Ellipsis" size={16} accessibilityLabel="More" onPress={() => menu.open("more", moreRef.current)} />
+          </View>
+        ) : null}
         <IconButton theme={theme} icon="X" size={16} accessibilityLabel="Close" onPress={leave} />
       </HeaderRow>
       {wide ? (
@@ -365,8 +379,14 @@ export function CardDetail({
                 )}
               </ScrollView>
             ) : (
-              <View style={{ flex: 1, minHeight: 0 }}>{chat}</View>
+              <View style={{ flex: 1, minHeight: 0 }}>{conversation}</View>
             )}
+            {tab === "details" && !done && !draft ? (
+              <View style={{ gap: 8, padding: 12, paddingTop: 10, ...topLine }}>
+                {composer.status}
+                {composer.field}
+              </View>
+            ) : null}
           </View>
           <ScrollView style={SIDEBAR(theme)} contentContainerStyle={{ gap: 16, padding: 20 }}>
             {done || draft ? null : builder.button}
@@ -377,22 +397,31 @@ export function CardDetail({
         // Keeps the chat field above the keyboard in the phone apps.
         <KeyboardAvoidingView enabled={!isWeb} behavior="padding" style={{ flex: 1, minHeight: 0 }}>
           {editor ? null : heading}
-          {editor || tab === "details" ? (
+          {tab === "fields" && !editor ? (
+            <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding }}>
+              {details}
+            </ScrollView>
+          ) : editor || tab === "details" ? (
             <ScrollView key={card.key} style={{ flex: 1 }} contentContainerStyle={{ gap: 16, padding, paddingBottom: 48 }}>
               {editor ?? (
                 <>
                   <PullRequests theme={theme} card={card} />
                   {body}
-                  <View style={{ height: 1, backgroundColor: theme.colors.border }} />
-                  {details}
                 </>
               )}
             </ScrollView>
           ) : (
-            <View style={{ flex: 1, minHeight: 0 }}>{chat}</View>
+            <View style={{ flex: 1, minHeight: 0 }}>{conversation}</View>
           )}
           {done || draft || tab === "build" ? null : (
-            <View style={{ padding: 12, borderTopWidth: 1, borderTopColor: theme.colors.border }}>{builder.button}</View>
+            // One of the two at a time takes the full width.
+            <View style={{ gap: 8, padding: 12, ...topLine }}>
+              {tab === "chat" ? null : composer.status}
+              <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
+                {tab === "chat" || builder.open ? null : <View style={{ flex: 1, minWidth: 0 }}>{composer.field}</View>}
+                {tab === "chat" || builder.open || composer.folded ? <View style={tab === "chat" || builder.open ? { flex: 1 } : undefined}>{builder.button}</View> : null}
+              </View>
+            </View>
           )}
         </KeyboardAvoidingView>
       )}
@@ -402,7 +431,7 @@ export function CardDetail({
 
 // The card of an issue that is still being created, so the window you typed it in
 // turns into the card without a step in between.
-export function PendingCard({ theme, compact, project, name, text, onClose }: { theme: Theme; compact: boolean; project: PaseoProject; name: string; text: string; onClose(): void }) {
+export function PendingCard({ theme, compact, project, name, onClose }: { theme: Theme; compact: boolean; project: PaseoProject; name: string; onClose(): void }) {
   const [{ width }, setSize] = useWindowSize();
   const padding = compact ? 16 : 32;
   return (
@@ -418,9 +447,14 @@ export function PendingCard({ theme, compact, project, name, text, onClose }: { 
             <View style={{ paddingHorizontal: padding }}>
               <Skeleton theme={theme} width="55%" height={compact ? 22 : 26} />
             </View>
-            <TabBar theme={theme} padding={padding} tabs={TABS.slice(0, 2)} tab="discussion" />
+            <TabBar theme={theme} padding={padding} tabs={TABS.slice(0, 2)} tab="details" />
           </View>
-          <StartingChat theme={theme} text={text} />
+          <View style={{ flex: 1, padding, paddingTop: 20 }}>
+            <SkeletonLines theme={theme} widths={["92%", "78%", "85%", "40%"]} />
+          </View>
+          <View style={{ padding: 12, borderTopWidth: 1, borderTopColor: theme.colors.border }}>
+            <Skeleton theme={theme} width="100%" height={width >= TWO_COLUMNS ? 120 : 44} />
+          </View>
         </View>
         {width >= TWO_COLUMNS ? (
           <View style={{ ...SIDEBAR(theme), gap: 20, padding: 20 }}>
@@ -500,8 +534,10 @@ function HeaderRow({ theme, padding, children }: { theme: Theme; padding: number
 
 const TABS = [
   { id: "details", label: "Details" },
-  { id: "discussion", label: "Discussion" },
+  { id: "chat", label: "Chat" },
   { id: "build", label: "Build" },
+  // Only where they don't fit beside the issue.
+  { id: "fields", label: "Fields" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 
@@ -536,37 +572,43 @@ function ago(iso: string): string {
   return /^\d+[mhd]$/.test(age) ? `${age} ago` : age;
 }
 
-function Field({ theme, label, children }: { theme: Theme; label: string; children: ReactNode }) {
-  return (
-    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}>
-      <Text style={{ width: 72, paddingVertical: 2, color: theme.colors.foregroundMuted, fontSize: 13 }}>{label}</Text>
-      <View style={{ flex: 1, minWidth: 0, paddingVertical: 2 }}>{children}</View>
-    </View>
-  );
+function StatusDot({ theme, column }: { theme: Theme; column: ColumnId }) {
+  return <View style={{ width: 8, height: 8, marginHorizontal: 4, borderRadius: 4, backgroundColor: columnColor(theme, column) }} />;
 }
 
-// A type or priority. Hidden when the repo has none to choose from.
-function OptionSelect({
-  label,
-  options,
-  value,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  options: readonly Option[];
-  value: { name: string } | null;
-  disabled?: boolean;
-  onChange(name: string | null): void;
-}) {
-  if (options.length === 0) return null;
+// One field: its name, and its value with an icon or labels in front. Pressing it opens a menu, if it can change.
+function FieldRow({ theme, label, value, children, onPress }: { theme: Theme; label: string; value?: string; children?: ReactNode; onPress?(row: View | null): void }) {
+  const ref = useRef<View>(null);
   return (
-    <SettingsSelect
-      label={label}
-      value={value?.name ?? NONE}
-      options={[{ value: NONE, label: "None" }, ...options.map(({ name }) => ({ value: name, label: name }))]}
-      disabled={disabled}
-      onValueChange={(name) => name !== (value?.name ?? NONE) && onChange(name === NONE ? null : name)}
-    />
+    <Pressable
+      ref={ref}
+      accessibilityRole={onPress ? "button" : undefined}
+      accessibilityLabel={onPress ? `${label}: ${value ?? "None"}` : undefined}
+      disabled={!onPress}
+      onPress={() => onPress?.(ref.current)}
+      style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        minHeight: 34,
+        // The values line up with what is around the rows, the highlight sticks out.
+        marginHorizontal: -8,
+        paddingHorizontal: 8,
+        paddingVertical: 5,
+        borderRadius: 8,
+        backgroundColor: onPress && (pressed || hovered) ? theme.colors.surface2 : "transparent",
+      })}
+    >
+      <Text style={{ width: 76, color: theme.colors.foregroundMuted, fontSize: 13 }}>{label}</Text>
+      <View style={{ flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+        {children}
+        {label !== "Labels" || !value ? (
+          <Text style={{ flexShrink: 1, color: value ? theme.colors.foreground : theme.colors.foregroundMuted, fontSize: 13 }} numberOfLines={1}>
+            {value ?? "None"}
+          </Text>
+        ) : null}
+      </View>
+      {onPress ? <Icon name="ChevronDown" size={12} color={theme.colors.foregroundMuted} /> : null}
+    </Pressable>
   );
 }

@@ -80,12 +80,12 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
 
   const [openCard, setOpenCard] = useState<string | null>(null);
   // Whether the open card was opened to talk about it.
-  const [discussing, setDiscussing] = useState(false);
-  const openIssue = (key: string, discuss = false) => {
-    setDiscussing(discuss);
+  const [chatting, setChatting] = useState(false);
+  const openIssue = (key: string, chat = false) => {
+    setChatting(chat);
     setOpenCard(key);
   };
-  const discussIssue = (key: string) => openIssue(key, true);
+  const chatAbout = (key: string) => openIssue(key, true);
   const [clearingDone, setClearingDone] = useState(false);
   const [creating, setCreating] = useState(false);
   const startCreating = boards.repos.length > 0 ? () => setCreating(true) : undefined;
@@ -193,7 +193,7 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
         schedules={schedules}
         openKey={openCard}
         onOpen={(key) => openIssue(key)}
-        onDiscuss={discussIssue}
+        onChat={chatAbout}
         onArchive={archiveKey}
         onDoneMenu={(button) => menu.open("done", button)}
         drafts={drafts}
@@ -229,7 +229,7 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
           drag={drag}
           openKey={null}
           onOpen={(key) => openIssue(key)}
-          onDiscuss={discussIssue}
+          onChat={chatAbout}
           onArchive={archiveKey}
           compact
         />
@@ -263,7 +263,7 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
               drag={drag}
               openKey={openCard}
               onOpen={(key) => openIssue(key)}
-              onDiscuss={discussIssue}
+              onChat={chatAbout}
               onArchive={archiveKey}
               onDoneMenu={(button) => menu.open("done", button)}
             />
@@ -442,7 +442,7 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
             await queryClient.cancelQueries({ queryKey: ["board", project.projectRootPath] });
             putCard(project, card);
           }}
-          onOpen={openIssue}
+          onOpen={(key) => openIssue(key)}
         />
       ) : null}
 
@@ -475,7 +475,7 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
           onUpdate={updateCard}
           onOpenLabels={(button) => menu.open("card-labels", button)}
           boardId={boardId ?? null}
-          discuss={discussing}
+          chatting={chatting}
           onOpenAgent={(agentId) => {
             setOpenCard(null);
             navigation?.openAgent({ agentId });
@@ -484,7 +484,7 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
           onArchive={() => {
             setOpenCard(null);
             archive.mutate(card);
-            toast.show(`Archived ${cardRef(card)}. Reopen it on GitHub to bring it back.`);
+            toast.show(`Archived ${cardRef(card)}. ${card.column === "done" ? "Remove the kanban:archived label" : "Reopen it"} on GitHub to bring it back.`);
           }}
         />
       ) : null}
@@ -566,7 +566,7 @@ function Column({
   openKey,
   compact,
   onOpen,
-  onDiscuss,
+  onChat,
   onArchive,
   onDoneMenu,
   onCreate,
@@ -583,7 +583,7 @@ function Column({
   openKey: string | null;
   compact?: boolean;
   onOpen(key: string): void;
-  onDiscuss(key: string): void;
+  onChat(key: string): void;
   onArchive(key: string): void;
   onDoneMenu?(button: View | null): void;
   // Shows a tile for a new issue below the cards.
@@ -638,7 +638,7 @@ function Column({
                 shows={shows}
                 open={card.key === openKey}
                 onPress={() => !drag.justDropped() && onOpen(card.key)}
-                onDiscuss={() => onDiscuss(card.key)}
+                onChat={() => onChat(card.key)}
                 onArchive={() => onArchive(card.key)}
                 onLongPress={drag.arm ? () => drag.arm!(card.key) : undefined}
                 onPressOut={drag.disarm}
@@ -667,7 +667,7 @@ function CardTile({
   onPress,
   onLongPress,
   onPressOut,
-  onDiscuss,
+  onChat,
   onArchive,
 }: {
   theme: Theme;
@@ -682,7 +682,7 @@ function CardTile({
   onPress?(): void;
   onLongPress?(): void;
   onPressOut?(): void;
-  onDiscuss?(): void;
+  onChat?(): void;
   onArchive?(): void;
 }) {
   const ref = cardRef(card);
@@ -711,8 +711,8 @@ function CardTile({
         </Text>
         <View style={{ flex: 1 }} />
         {schedule ? <ScheduleBadge theme={theme} schedule={schedule} /> : null}
-        {onDiscuss && card.column !== "done" ? (
-          <IconButton theme={theme} icon="MessageCircle" accessibilityLabel={`Discuss ${ref}`} onPress={onDiscuss} />
+        {onChat && card.column !== "done" ? (
+          <IconButton theme={theme} icon="MessageCircle" accessibilityLabel={`Chat about ${ref}`} onPress={onChat} />
         ) : null}
         {onArchive && card.column === "done" ? (
           <IconButton theme={theme} icon="Archive" accessibilityLabel={`Archive ${ref}`} onPress={onArchive} />
