@@ -64,6 +64,8 @@ export function NewIssueTile({ theme, slim, onPress }: { theme: Theme; slim?: bo
 
 // GitHub's own green, whatever the theme's accent is.
 export const GREEN = "#1f883d";
+// GitHub's colour for what can't be undone, with white text on it.
+export const RED = "#cf222e";
 
 export function Button({
   theme,

@@ -9,6 +9,7 @@ import {
   type CardPatch,
   type ColumnId,
   createScheduleRpc,
+  deleteCardRpc,
   type DraftStatus,
   type Fields,
   listBoardsRpc,
@@ -175,6 +176,23 @@ export function useArchiveCard(boardId: string | null, onError: (error: unknown)
       queryClient.setQueryData(boardKey(card.project, boardId), context?.previous);
       onError(error);
     },
+  });
+}
+
+// Stays on the board until GitHub has deleted it, as there is no way back.
+export function useDeleteCard(boardId: string | null, onError: (error: unknown) => void) {
+  const queryClient = useQueryClient();
+  const deleteCard = useRpc(deleteCardRpc);
+  return useMutation({
+    mutationFn: (card: BoardCard) => deleteCard({ repo: card.repo.nameWithOwner, number: card.number }),
+    onSuccess: async (_result, card) => {
+      const key = boardKey(card.project, boardId);
+      // A refresh already under way still has it.
+      await queryClient.cancelQueries({ queryKey: key });
+      queryClient.setQueryData<Board>(key, (board) => board && { ...board, cards: board.cards.filter((c) => c.number !== card.number) });
+      void queryClient.invalidateQueries({ queryKey: ["schedules"] });
+    },
+    onError,
   });
 }
 

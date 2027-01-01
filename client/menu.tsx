@@ -4,7 +4,7 @@ import { Pressable, Text, TextInput, View } from "react-native";
 import { CheckBox, inputStyle, type Theme, Touch } from "./controls";
 import { measure } from "./drag";
 import { useEscape } from "./escape";
-import { isWeb, onPressBeside } from "./web";
+import { isWeb, onPressBeside, onRightClick } from "./web";
 
 export type MenuOption = {
   value: string;
@@ -17,6 +17,8 @@ export type MenuOption = {
   more?: boolean;
   // Starts a new group.
   line?: boolean;
+  // In red: it can't be undone.
+  danger?: boolean;
 };
 export type OpenMenu = { id: string; x: number; y: number; rootWidth: number; rootHeight: number };
 
@@ -29,13 +31,15 @@ const BLUR = { backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)" } 
 // How far a finger moves before it's a swipe and no longer a tap.
 const SWIPE = 16;
 
+const clampX = (x: number, width: number) => Math.max(MARGIN, Math.min(x, width - WIDTH - MARGIN));
+
 // Where a menu under `button` goes, in the coordinates of the surface.
 export async function anchorBelow(id: string, button: View | null, root: View | null): Promise<OpenMenu | null> {
   const [at, origin] = await Promise.all([measure(button), measure(root)]);
   if (!at || !origin) return null;
   return {
     id,
-    x: Math.max(MARGIN, Math.min(at.x - origin.x, origin.width - WIDTH - MARGIN)),
+    x: clampX(at.x - origin.x, origin.width),
     y: at.y - origin.y + at.height + 4,
     rootWidth: origin.width,
     rootHeight: origin.height,
@@ -50,6 +54,11 @@ export function useMenu(rootRef: RefObject<View | null>) {
     // Another menu in the place of this one.
     go: (id: string) => setMenu((current) => current && { ...current, id }),
     open: (id: string, button: View | null) => void anchorBelow(id, button, rootRef.current).then(setMenu),
+    // At a point in the window.
+    openAt: (id: string, at: { x: number; y: number }) =>
+      void measure(rootRef.current).then(
+        (origin) => origin && setMenu({ id, x: clampX(at.x - origin.x, origin.width), y: at.y - origin.y, rootWidth: origin.width, rootHeight: origin.height }),
+      ),
   };
 }
 
@@ -82,9 +91,11 @@ export function Menu({
   useEscape(onClose);
   const touch = useContext(Touch);
   const rootRef = useRef<View>(null);
+  const behindRef = useRef<View>(null);
   const latest = useRef(onClose);
   latest.current = onClose;
   useEffect(() => onPressBeside(rootRef.current, () => latest.current()), []);
+  useEffect(() => onRightClick(behindRef.current, () => latest.current()), []);
   const startedAt = useRef({ x: 0, y: 0 });
   const row = touch ? 44 : 33;
   const shown = options.filter((option) => option.label.toLowerCase().includes(query.trim().toLowerCase()));
@@ -95,6 +106,7 @@ export function Menu({
   return (
     <View ref={rootRef} style={{ ...FILL, zIndex: 20 }}>
       <Pressable
+        ref={behindRef}
         accessibilityLabel="Close the menu"
         onPress={onClose}
         // A browser would pass a tap on to the card below if the menu were gone by then, so
@@ -180,7 +192,7 @@ export function Menu({
                   {multiple ? <CheckBox theme={theme} checked={checked} /> : null}
                   {option.icon}
                   {option.color ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: option.color }} /> : null}
-                  <Text style={{ flex: 1, color: theme.colors.foreground, fontSize: 13 }} numberOfLines={1}>
+                  <Text style={{ flex: 1, color: option.danger ? theme.colors.statusDanger : theme.colors.foreground, fontSize: 13 }} numberOfLines={1}>
                     {option.label}
                   </Text>
                   {option.detail ? (

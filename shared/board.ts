@@ -28,6 +28,8 @@ export const cardSchema = z.object({
   priority: optionSchema.extend({ rank: z.number() }).nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
+  // GitHub leaves deleting to a repo's admins.
+  canDelete: z.boolean(),
 });
 export type Card = z.infer<typeof cardSchema>;
 
@@ -119,6 +121,13 @@ export const updateCardRpc = defineRpc({
   output: cardSchema,
 });
 export type CardPatch = Omit<z.infer<(typeof updateCardRpc)["input"]>, "repo" | "boardId" | "number">;
+
+// Gone for good, unlike an archived one.
+export const deleteCardRpc = defineRpc({
+  name: "card.delete",
+  input: z.object({ repo: z.string(), number: z.number().int().positive() }),
+  output: z.object({}),
+});
 
 const issueRef = { repo: z.string(), number: z.number().int().positive() };
 export const listCommentsRpc = defineRpc({

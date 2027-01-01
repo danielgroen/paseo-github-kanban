@@ -4,9 +4,9 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import type { cancelScheduleRpc, createScheduleRpc, listSchedulesRpc, Schedule } from "../shared/board";
+import type { cancelScheduleRpc, createScheduleRpc, deleteCardRpc, listSchedulesRpc, Schedule } from "../shared/board";
 import { type AgentConfig, startAgent } from "../shared/start-agent";
-import { moveCard, readCard } from "./board";
+import { deleteIssue, moveCard, readCard } from "./board";
 import { readCommentsForAgent } from "./comments";
 
 type PaseoApi = PluginHandlerContext["paseo"];
@@ -65,6 +65,13 @@ export function listSchedules(
 
 export function cancelSchedule({ id }: RpcInput<typeof cancelScheduleRpc>): Promise<RpcOutput<typeof cancelScheduleRpc>> {
   return locked(async (list) => ({ list: list.filter((s) => s.id !== id), result: {} }));
+}
+
+export async function deleteCard({ repo, number }: RpcInput<typeof deleteCardRpc>): Promise<RpcOutput<typeof deleteCardRpc>> {
+  await deleteIssue(repo, number);
+  // A build would otherwise still start, from the copy of the issue it was scheduled with.
+  await locked(async (list) => ({ list: list.filter((s) => !(s.repo === repo && s.number === number)), result: null }));
+  return {};
 }
 
 let running = false;
