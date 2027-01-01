@@ -1,9 +1,10 @@
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useMemo, useRef } from "react";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import { Pressable, Text, View } from "react-native";
-import type { Card, ColumnId, Schedule } from "../shared/board";
+import type { Card, ColumnId, DraftStatus, Schedule } from "../shared/board";
 import { taskProgress } from "../shared/tasks";
+import { isWeb } from "./web";
 import { runAtLabel } from "../shared/time";
 
 export type Theme = PluginSurfaceProps["theme"];
@@ -24,6 +25,41 @@ const GITHUB_COLORS: Record<string, string> = {
   PURPLE: "#8b5cf6",
 };
 const githubColor = (name: string) => GITHUB_COLORS[name] ?? GITHUB_COLORS.GRAY;
+
+// A dashed edge. CSS has no say in how long dashes are, so on the web it's a
+// drawing; the phone apps use the plain border.
+export function dashed(color: string, { radius = 10, opacity = 1 } = {}): object {
+  if (!isWeb) return { borderRadius: radius, borderWidth: 1, borderStyle: "dashed", borderColor: color };
+  // Half of the stroke falls outside, which leaves 1 px.
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"><rect width="100%" height="100%" rx="${radius}" fill="none" stroke="${color}" stroke-opacity="${opacity}" stroke-width="2" stroke-dasharray="6 5"/></svg>`;
+  return { borderRadius: radius, backgroundImage: `url("data:image/svg+xml,${encodeURIComponent(svg)}")` };
+}
+
+// The way to a new issue, below the ones there are.
+export function NewIssueTile({ theme, slim, onPress }: { theme: Theme; slim?: boolean; onPress(): void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Create new issue"
+      onPress={onPress}
+      style={({ pressed }) => ({
+        minHeight: slim ? 44 : 64,
+        flexShrink: 0,
+        alignItems: "center",
+        justifyContent: "center",
+        ...dashed(theme.colors.foregroundMuted, { opacity: 0.35 }),
+        backgroundColor: pressed ? theme.colors.surface2 : "transparent",
+      })}
+    >
+      <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13 }} selectable={false}>
+        Create new issue
+      </Text>
+    </Pressable>
+  );
+}
+
+// GitHub's own green, whatever the theme's accent is.
+export const GREEN = "#1f883d";
 
 export function Button({
   theme,
@@ -204,6 +240,19 @@ export function ScheduleBadge({ theme, schedule, long }: { theme: Theme; schedul
   );
 }
 
+// A new issue an agent is still writing up, or why that failed.
+export function DraftBadge({ theme, draft, long }: { theme: Theme; draft: DraftStatus; long?: boolean }) {
+  const color = draft.error ? theme.colors.statusDanger : theme.colors.accent;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 }}>
+      <Icon name={draft.error ? "TriangleAlert" : "Sparkles"} size={12} color={color} />
+      <Text style={{ flexShrink: 1, color, fontSize: 12 }} numberOfLines={long ? 3 : 1}>
+        {draft.error ? (long ? `Saved as you typed it. Writing it up failed: ${draft.error}` : "Write-up failed") : "Being written up…"}
+      </Text>
+    </View>
+  );
+}
+
 export function ColumnHeading({
   theme,
   column,
@@ -264,7 +313,18 @@ export function IconButton({
   );
 }
 
-// Small text action for column headings ("Clear").
+// The three dots in the Done heading.
+export function DoneMenuButton({ theme, onOpen }: { theme: Theme; onOpen(button: View | null): void }) {
+  const ref = useRef<View>(null);
+  return (
+    // Taller than the heading's text, which would push this column down.
+    <View ref={ref} style={{ marginVertical: -4 }}>
+      <IconButton theme={theme} icon="Ellipsis" size={16} accessibilityLabel="More for Done" onPress={() => onOpen(ref.current)} />
+    </View>
+  );
+}
+
+// Small text action ("Clear filters").
 export function TextAction({ theme, label, accessibilityLabel, onPress }: { theme: Theme; label: string; accessibilityLabel: string; onPress(): void }) {
   return (
     <Pressable

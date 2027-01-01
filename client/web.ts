@@ -6,8 +6,10 @@ import { Platform } from "react-native";
 export interface WebFile {
   readonly name: string;
   readonly type: string;
+  readonly size: number;
+  text(): Promise<string>;
 }
-type KeyEvent = { key: string; defaultPrevented: boolean; preventDefault(): void };
+type KeyEvent = { key: string; isComposing: boolean; defaultPrevented: boolean; preventDefault(): void; stopPropagation(): void };
 type PasteEvent = { clipboardData: { files: Iterable<WebFile> } | null; preventDefault(): void };
 declare const document: {
   createElement(tag: "input"): {
@@ -20,8 +22,10 @@ declare const document: {
   };
   addEventListener(type: "paste", listener: (event: PasteEvent) => void): void;
   removeEventListener(type: "paste", listener: (event: PasteEvent) => void): void;
-  addEventListener(type: "keydown", listener: (event: KeyEvent) => void): void;
-  removeEventListener(type: "keydown", listener: (event: KeyEvent) => void): void;
+  addEventListener(type: "keydown", listener: (event: KeyEvent) => void, capture: true): void;
+  removeEventListener(type: "keydown", listener: (event: KeyEvent) => void, capture: true): void;
+  addEventListener(type: "dragenter" | "dragover" | "dragleave" | "drop", listener: (event: DragEvent) => void, capture: true): void;
+  removeEventListener(type: "dragenter" | "dragover" | "dragleave" | "drop", listener: (event: DragEvent) => void, capture: true): void;
   querySelector(selector: string): unknown;
 };
 declare const FileReader: new () => {
@@ -63,12 +67,51 @@ export function onPasteFiles(handler: (files: WebFile[]) => boolean): () => void
   return () => document.removeEventListener("paste", listener);
 }
 
+type DragEvent = {
+  dataTransfer: { types: Iterable<string>; files: Iterable<WebFile>; dropEffect: string } | null;
+  // What the pointer goes to; null when it leaves the window.
+  relatedTarget: unknown;
+  preventDefault(): void;
+  stopPropagation(): void;
+};
+
+// Files dragged over the window. Takes every drop, because a browser opens a
+// file that lands beside the target, and Paseo's own composer would take it too.
+export function onDropFiles(onOver: (over: boolean) => void, onDrop: (files: WebFile[]) => void): () => void {
+  if (!isWeb) return () => {};
+  const handler = (run: (event: DragEvent) => void) => (event: DragEvent) => {
+    if (![...(event.dataTransfer?.types ?? [])].includes("Files")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    run(event);
+  };
+  const listeners = {
+    dragenter: handler(() => onOver(true)),
+    dragover: handler((event) => {
+      event.dataTransfer!.dropEffect = "copy";
+      onOver(true);
+    }),
+    dragleave: handler((event) => event.relatedTarget === null && onOver(false)),
+    drop: handler((event) => {
+      onOver(false);
+      onDrop([...event.dataTransfer!.files]);
+    }),
+  };
+  const all = Object.entries(listeners) as [keyof typeof listeners, (event: DragEvent) => void][];
+  for (const [type, listener] of all) document.addEventListener(type, listener, true);
+  return () => {
+    for (const [type, listener] of all) document.removeEventListener(type, listener, true);
+  };
+}
+
 // Escape closes the newest listener only: a menu before the card behind it.
-// An open dialog of Paseo's own handles Escape itself.
+// An open dialog of Paseo's own handles Escape itself. Listens in the capture
+// phase, because a focused text field keeps its keys from reaching the document.
 const escapes: (() => void)[] = [];
 function handleEscape(event: KeyEvent) {
-  if (event.key !== "Escape" || event.defaultPrevented || document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
+  if (event.key !== "Escape" || event.isComposing || event.defaultPrevented || document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
   event.preventDefault();
+  event.stopPropagation();
   escapes.at(-1)?.();
 }
 
@@ -78,11 +121,11 @@ export function useEscape(handler: () => void, active = true) {
   useEffect(() => {
     if (!isWeb || !active) return;
     const listener = () => latest.current();
-    if (escapes.length === 0) document.addEventListener("keydown", handleEscape);
+    if (escapes.length === 0) document.addEventListener("keydown", handleEscape, true);
     escapes.push(listener);
     return () => {
       escapes.splice(escapes.indexOf(listener), 1);
-      if (escapes.length === 0) document.removeEventListener("keydown", handleEscape);
+      if (escapes.length === 0) document.removeEventListener("keydown", handleEscape, true);
     };
   }, [active]);
 }

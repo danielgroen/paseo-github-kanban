@@ -46,7 +46,7 @@ export const listBoardsRpc = defineRpc({
   name: "boards.list",
   input: z.object({}),
   // `owner` is null for your own projects.
-  output: z.object({ boards: z.array(z.object({ id: z.string(), title: z.string(), owner: z.string().nullable() })) }),
+  output: z.object({ boards: z.array(z.object({ id: z.string(), title: z.string(), url: z.string(), owner: z.string().nullable() })) }),
 });
 
 export const loadBoardRpc = defineRpc({
@@ -61,12 +61,32 @@ export const createCardRpc = defineRpc({
   input: z.object({
     repo: z.string(),
     boardId,
-    title: z.string().trim().min(1),
-    body: z.string(),
+    // What you typed. It becomes an issue as it is; then the agent writes it up.
+    text: z.string().trim().min(1),
+    files: z.array(z.object({ name: z.string(), text: z.string() })),
+    // For the agent only: GitHub has no API to put images in an issue.
+    images: z.array(z.object({ data: z.string(), mimeType: z.string() })),
+    // Null, or no labels, leaves it to the agent.
     type: z.string().nullable(),
     priority: z.string().nullable(),
+    labels: z.array(z.string()),
+    // What the agent can choose from.
+    fields: fieldsSchema,
+    project: z.object({ projectId: z.string(), projectRootPath: z.string() }),
+    // Null when no agent is ready: the issue then stays as you typed it.
+    config: z.looseObject({ provider: z.string() }).nullable(),
   }),
   output: cardSchema,
+});
+
+// A new issue an agent is writing up. Gone when it's done; `error` is set when it failed.
+export const draftSchema = z.object({ repo: z.string(), number: z.number(), error: z.string().nullable() });
+export type DraftStatus = z.infer<typeof draftSchema>;
+
+export const listDraftsRpc = defineRpc({
+  name: "drafts.list",
+  input: z.object({}),
+  output: z.object({ drafts: z.array(draftSchema) }),
 });
 
 export const moveCardRpc = defineRpc({
@@ -206,5 +226,7 @@ export const boardSettings = defineSettings({
       .default({ repos: [], types: [], priorities: [], labels: [] }),
     // A GitHub project id, "labels" for no project, or null to use your only open project.
     board: z.string().nullable().default(null),
+    // Fields left off the cards and rows.
+    hidden: z.array(z.string()).default([]),
   }),
 });

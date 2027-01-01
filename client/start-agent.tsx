@@ -10,7 +10,7 @@ import { type AgentConfig, startAgent } from "../shared/start-agent";
 import { runAtLabel, schedulePresets } from "../shared/time";
 import { Button, errorMessage, IconButton, inputStyle, ScheduleBadge, type Theme } from "./controls";
 import { MenuButton } from "./filter-bar";
-import { canAttachImages, ImageThumbs, useImages } from "./images";
+import { AttachmentThumbs, canAttach, useAttachments } from "./images";
 import { Menu, useMenu } from "./menu";
 import { type BoardCard, cardRef, useScheduleActions, useSchedules } from "./use-boards";
 import { isWeb } from "./web";
@@ -155,6 +155,9 @@ export function AgentPicker({ theme, picker }: { theme: Theme; picker: ReturnTyp
   );
 }
 
+// What you typed per issue and didn't send, so closing the card doesn't lose it.
+const unsent = new Map<string, string>();
+
 // The chat field at the bottom of an issue. Sending starts the agent and opens
 // the real conversation in Paseo. A hook, because the menu has to be drawn at
 // the root of the view: inside the panel it would be clipped.
@@ -184,16 +187,21 @@ export function useAgentComposer({
   const menu = useMenu(rootRef);
   const picker = useAgentPicker(card.project.projectRootPath);
   // A phone has little room, so there it starts as a single line.
-  const [open, setOpen] = useState(startOpen || !compact);
+  const [open, setOpen] = useState(startOpen || !compact || unsent.has(card.key));
   const [focus, setFocus] = useState(startOpen);
   const [goal, setGoal] = useState<AgentGoal>("build");
   // Your version of each goal's standard text, once you edit it.
   const [edited, setEdited] = useState<Partial<Record<AgentGoal, string>>>({});
   const standard = edited[goal] ?? agentPrompt(card, card.repo.nameWithOwner, goal);
   const [showStandard, setShowStandard] = useState(false);
-  const [message, setMessage] = useState("");
+  const [message, setText] = useState(unsent.get(card.key) ?? "");
+  const setMessage = (value: string) => {
+    if (value) unsent.set(card.key, value);
+    else unsent.delete(card.key);
+    setText(value);
+  };
   const prompt = [standard.trim(), message.trim()].filter(Boolean).join("\n\n");
-  const images = useImages(open && !hidden, toast.error);
+  const images = useAttachments(open && !hidden, toast.error);
   const scheduled = useSchedules().get(card.key);
   const schedules = useScheduleActions((error) => toast.error(`Couldn't update the schedule: ${errorMessage(error)}`));
   // Fixed when the view opens, so "In 1 hour" doesn't drift while you type.
@@ -207,6 +215,7 @@ export function useAgentComposer({
     onSuccess: (agentId) => {
       picker.remember();
       if (scheduled) schedules.cancel.mutate(scheduled);
+      setMessage("");
       onStarted(agentId, goal);
     },
     onError: (error) => toast.error(`Couldn't start the agent: ${errorMessage(error)}`),
@@ -297,7 +306,7 @@ export function useAgentComposer({
           ) : null}
           {images.images.length > 0 ? (
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, padding: 6 }}>
-              <ImageThumbs theme={theme} images={images} />
+              <AttachmentThumbs theme={theme} attachments={images} />
             </View>
           ) : null}
           <TextInput
@@ -323,7 +332,7 @@ export function useAgentComposer({
             ]}
           />
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-            {canAttachImages ? (
+            {canAttach ? (
               <IconButton theme={theme} icon="ImagePlus" size={16} accessibilityLabel="Add images" onPress={images.pick} />
             ) : null}
             {agent ? (
