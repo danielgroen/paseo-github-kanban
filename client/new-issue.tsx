@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { KeyboardAvoidingView, Pressable, Text, View } from "react-native";
 import { type Card, createCardRpc, type DraftStatus } from "../shared/board";
 import { Button, dashed, DraftBadge, errorMessage, GREEN, IconButton, inputStyle, PriorityTag, type Theme, TypeTag } from "./controls";
+import { useEscape } from "./escape";
 import { MenuButton } from "./filter-bar";
 import { AttachmentThumbs, canAttach, useAttachments } from "./images";
 import { Menu, type MenuOption, useMenu } from "./menu";
@@ -12,7 +13,7 @@ import type { PaseoProject } from "./paseo-types";
 import { RepoIcon } from "./repo-icon";
 import { useAgentPicker } from "./start-agent";
 import { type BoardCard, boardCard, type BoardRepo, cardRef } from "./use-boards";
-import { isWeb, useEscape } from "./web";
+import { isWeb } from "./web";
 
 const FILL = { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 } as const;
 

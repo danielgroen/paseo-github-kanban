@@ -4,15 +4,17 @@ import { SettingsCard, SettingsSelect } from "@getpaseo/plugin/client/ui";
 import { type ReactNode, useRef, useState } from "react";
 import { KeyboardAvoidingView, Pressable, Text, View } from "react-native";
 import { type CardPatch, COLUMNS, type ColumnId, type DraftStatus, type Fields, type Option, type Schedule } from "../shared/board";
+import type { AgentGoal } from "../shared/chats";
 import { timeAgo } from "../shared/time";
 import { Button, DraftBadge, IconButton, inputStyle, LabelPill, ScheduleBadge, TaskProgress, type Theme } from "./controls";
+import { useEscape } from "./escape";
 import { IssueBody } from "./issue-body";
-import { IssueChats, useIssueChats } from "./issue-chats";
+import { IssueChat, useIssueChats, useShownChat } from "./issue-chats";
 import { PullRequests, usePulls } from "./pull-request";
 import { RepoTag } from "./repo-icon";
-import { type AgentGoal, useAgentComposer } from "./start-agent";
+import { useAgentComposer } from "./start-agent";
 import { type BoardCard, repoName } from "./use-boards";
-import { isWeb, useEscape } from "./web";
+import { isWeb } from "./web";
 
 const NONE = "none";
 const FILL = { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 } as const;
@@ -60,7 +62,7 @@ export function CardDetail({
   // `onSaved` runs once GitHub has the change.
   onUpdate(patch: CardPatch, onSaved?: () => void): void;
   onOpenLabels(button: View | null): void;
-  onAgentStarted(agentId: string, goal: AgentGoal): void;
+  onAgentStarted(goal: AgentGoal): void;
   onOpenAgent(agentId: string): void;
   onArchive(): void;
 }) {
@@ -74,11 +76,28 @@ export function CardDetail({
   const padding = compact ? 16 : 32;
   const done = card.column === "done";
   const rootRef = useRef<View>(null);
-  const agent = useAgentComposer({ theme, compact, card, boardId, rootRef, startOpen: startAgent, hidden: !!draft, onStarted: onAgentStarted });
   const chats = useIssueChats(card, usePulls(card).data?.pulls.map((pull) => pull.branch) ?? []);
-  const [newChat, setNewChat] = useState(false);
-  // Never swaps out a message you're typing.
-  const showChats = chats.length > 0 && !newChat && !agent.typed;
+  const { shown: chat, pick: pickChat } = useShownChat(chats);
+  // Until you choose, the chat shows unless there is a message you didn't send.
+  const [below, setBelow] = useState<"chat" | "field" | null>(null);
+  // Without room for both, the issue and its chat each get a tab.
+  const [tab, setTab] = useState<"issue" | "chat">(startAgent ? "chat" : "issue");
+  const agent = useAgentComposer({
+    theme,
+    compact,
+    card,
+    boardId,
+    rootRef,
+    startOpen: startAgent,
+    hidden: !!draft,
+    onStarted: (agentId, goal) => {
+      pickChat(agentId);
+      setBelow("chat");
+      setTab("chat");
+      onAgentStarted(goal);
+    },
+  });
+  const showChat = chat !== null && (below ? below === "chat" : !agent.typed);
   const changed = !!draft && (draft.title.trim() !== draft.from.title || draft.body !== plainLines(draft.from.body));
   const stopEditing = () => {
     setDraft(null);
@@ -104,13 +123,21 @@ export function CardDetail({
   const text = { color: theme.colors.foreground, fontSize: 13 };
 
   const startNewChat = () => {
-    setNewChat(true);
+    setBelow("field");
     agent.open();
   };
-  const chatArea = showChats ? (
-    draft ? null : <IssueChats theme={theme} chats={chats} onOpen={onOpenAgent} onNew={done ? undefined : startNewChat} />
-  ) : done ? null : (
-    agent.field
+  const conversation = showChat ? (
+    <IssueChat theme={theme} card={card} agentId={chat} chats={chats} onPick={pickChat} onOpen={onOpenAgent} onNew={done ? undefined : startNewChat} />
+  ) : null;
+  const field = done ? null : (
+    <>
+      {chat && !draft ? (
+        <View style={{ flexDirection: "row", paddingHorizontal: 12, paddingTop: 8 }}>
+          <IconButton theme={theme} icon="ArrowLeft" label="Back to the chat" accessibilityLabel="Back to the chat" onPress={() => setBelow("chat")} />
+        </View>
+      ) : null}
+      {agent.field}
+    </>
   );
   const pulls = <PullRequests theme={theme} card={card} padding={wide ? 12 : 0} />;
   const title = (
@@ -175,7 +202,7 @@ export function CardDetail({
         </View>
       ) : null}
       {/* Otherwise the chat field shows it. */}
-      {(done || showChats) && schedule ? <ScheduleBadge theme={theme} schedule={schedule} long /> : null}
+      {(done || showChat) && schedule ? <ScheduleBadge theme={theme} schedule={schedule} long /> : null}
 
       <SettingsCard>
         <SettingsSelect
@@ -287,7 +314,7 @@ export function CardDetail({
         {wide ? (
           <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
             <View style={{ flex: 1, minWidth: 0 }}>
-              <ScrollView key={card.key} style={{ flex: 1 }} contentContainerStyle={{ gap: 20, padding, paddingBottom: 48 }}>
+              <ScrollView key={card.key} style={{ flex: conversation && !draft ? 2 : 1 }} contentContainerStyle={{ gap: 20, padding, paddingBottom: 48 }}>
                 {editor ?? (
                   <>
                     {title}
@@ -296,7 +323,11 @@ export function CardDetail({
                 )}
               </ScrollView>
               {draft ? null : pulls}
-              {chatArea}
+              {conversation ? (
+                draft ? null : <View style={{ flex: 3, minHeight: 0, borderTopWidth: 1, borderTopColor: theme.colors.border }}>{conversation}</View>
+              ) : (
+                field
+              )}
             </View>
             <ScrollView
               style={{ flexGrow: 0, flexShrink: 0, width: 320, borderLeftWidth: 1, borderLeftColor: theme.colors.border }}
@@ -308,22 +339,46 @@ export function CardDetail({
         ) : (
           // Keeps the chat field above the keyboard in the phone apps.
           <KeyboardAvoidingView enabled={!isWeb} behavior="padding" style={{ flex: 1, minHeight: 0 }}>
-            <ScrollView key={card.key} style={{ flex: 1 }} contentContainerStyle={{ gap: 16, padding, paddingBottom: 48 }}>
-              {editor ?? (
-                <>
-                  {title}
-                  {pulls}
-                  {details}
-                  <View style={{ height: 1, backgroundColor: theme.colors.border }} />
-                  {body}
-                </>
-              )}
-            </ScrollView>
-            {chatArea}
+            {conversation && !draft ? <Tabs theme={theme} tab={tab} onChange={setTab} /> : null}
+            {conversation && !draft && tab === "chat" ? (
+              conversation
+            ) : (
+              <ScrollView key={card.key} style={{ flex: 1 }} contentContainerStyle={{ gap: 16, padding, paddingBottom: 48 }}>
+                {editor ?? (
+                  <>
+                    {title}
+                    {pulls}
+                    {details}
+                    <View style={{ height: 1, backgroundColor: theme.colors.border }} />
+                    {body}
+                  </>
+                )}
+              </ScrollView>
+            )}
+            {conversation ? null : field}
           </KeyboardAvoidingView>
         )}
       </View>
       {agent.menu}
+    </View>
+  );
+}
+
+function Tabs({ theme, tab, onChange }: { theme: Theme; tab: "issue" | "chat"; onChange(tab: "issue" | "chat"): void }) {
+  return (
+    <View accessibilityRole="tablist" style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: theme.colors.border }}>
+      {(["issue", "chat"] as const).map((id) => (
+        <Pressable
+          key={id}
+          accessibilityRole="tab"
+          accessibilityLabel={id === "issue" ? "Issue" : "Chat"}
+          accessibilityState={{ selected: tab === id }}
+          onPress={() => onChange(id)}
+          style={{ flex: 1, alignItems: "center", paddingVertical: 11, borderBottomWidth: 2, borderBottomColor: tab === id ? theme.colors.accent : "transparent" }}
+        >
+          <Text style={{ color: tab === id ? theme.colors.foreground : theme.colors.foregroundMuted, fontSize: 14, fontWeight: "500" }}>{id === "issue" ? "Issue" : "Chat"}</Text>
+        </Pressable>
+      ))}
     </View>
   );
 }

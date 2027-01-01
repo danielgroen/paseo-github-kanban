@@ -1,6 +1,7 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { archiveCard, listBoards, loadBoard, moveCard, updateCard } from "./server/board";
 import { createIssue, listDrafts } from "./server/drafts";
+import { addIssueTools, forgetAgent } from "./server/issue-tools";
 import { listPulls, mergePull } from "./server/pulls";
 import { cancelSchedule, createSchedule, listSchedules, rememberPaseo, runDueSchedules } from "./server/schedules";
 import {
@@ -39,6 +40,8 @@ export default function contribute(server: PluginServerContext) {
   // Agent activity also hands over a Paseo API, so schedules fire after a
   // daemon restart even if nobody opens the board.
   const unsubscribe = [
+    server.addHook("agent.open.before", addIssueTools),
+    server.addHook("agent.archive.after", async ({ agent }) => forgetAgent(agent.id)),
     server.on("agent.created", (_event, context) => rememberPaseo(context)),
     server.on("agent.turn_ended", (_event, context) => rememberPaseo(context)),
   ];

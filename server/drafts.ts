@@ -2,6 +2,7 @@ import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import type { createCardRpc, DraftStatus, listDraftsRpc } from "../shared/board";
 import { draftPrompt, filesSection, joinSections, noteToIssue, parseDraft } from "../shared/draft";
+import { type AgentConfig, readOnly } from "../shared/start-agent";
 import { createCard, saveDraft } from "./board";
 
 type PaseoApi = PluginHandlerContext["paseo"];
@@ -46,17 +47,9 @@ export async function createIssue(
   return card;
 }
 
-// Your usual mode may approve everything, and then the tool policy is never asked.
-const READ_ONLY: Record<string, { modeId: string; options?: Record<string, string> }> = {
-  claude: { modeId: "default" },
-  codex: { modeId: "auto", options: { sandbox_mode: "read-only" } },
-  opencode: { modeId: "plan" },
-};
-
 // Runs the agent in the project's own checkout, hidden and only reading: writing
 // an issue needs the code, not a worktree.
 async function writeUp(paseo: PaseoApi, { repo, text, images, fields, project, config }: Input, files: string) {
-  const agentConfig = config as { provider: string; modeId?: string };
   const workspace = await paseo.workspaces.create({
     title: "New issue",
     background: true,
@@ -65,15 +58,7 @@ async function writeUp(paseo: PaseoApi, { repo, text, images, fields, project, c
   try {
     const agent = await workspace.agents.create({
       background: true,
-      config: {
-        ...agentConfig,
-        ...READ_ONLY[agentConfig.provider.split("/")[0]],
-        toolPolicy: {
-          preapproved: ["Read", "Grep", "Glob"].map((name) => ({ kind: "tool" as const, name })),
-          unmatched: "deny",
-          denyMessage: "You can only read files here. Answer with the JSON object.",
-        },
-      },
+      config: readOnly(config as AgentConfig, "You can only read files here. Answer with the JSON object."),
       prompt: draftPrompt({ repo, note: joinSections(text, files), fields, images: images.length }),
       images,
     });

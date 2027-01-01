@@ -2,6 +2,7 @@ import { openExternalUrl, type PluginSurfaceProps } from "@getpaseo/plugin/clien
 import { Icon, Modal, ScrollView, useToast } from "@getpaseo/plugin/client/react-native";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
+import type { AgentGoal } from "../shared/chats";
 import { type CardPatch, COLUMNS, type ColumnId, type DraftStatus, type Schedule } from "../shared/board";
 import { compareCards, type FilterId, matches, NO_FILTERS, SORTS, type SortId } from "../shared/filters";
 import { type FieldId, fieldsFor, toggleHidden } from "../shared/fields";
@@ -33,7 +34,6 @@ import { ListView } from "./list-view";
 import { Menu, type MenuOption, useMenu } from "./menu";
 import { NewIssue } from "./new-issue";
 import { RepoIcon } from "./repo-icon";
-import type { AgentGoal } from "./start-agent";
 import {
   type BoardCard,
   cardRef,
@@ -279,11 +279,9 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
   const cardFields = boards.repos.find((r) => r.repo.nameWithOwner === card?.repo.nameWithOwner)?.fields;
   const updateCard = (patch: CardPatch, onSaved?: () => void) =>
     card && cardFields && update.mutate({ card, fields: cardFields, patch }, { onSuccess: onSaved });
-  const agentStarted = (started: BoardCard, agentId: string, goal: AgentGoal = "build") => {
-    setOpenCard(null);
+  const agentStarted = (started: BoardCard, goal: AgentGoal) => {
     // Talking an issue through isn't work in progress yet.
     if (goal === "build") move.mutate({ card: started, column: "in-progress" });
-    navigation?.openAgent({ agentId });
   };
   const openMenu = menuContent();
   function menuContent(): { options: MenuOption[]; selected: string[]; multiple?: boolean; onSelect(value: string): void; onClear?(): void } | null {
@@ -488,7 +486,7 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
             setOpenCard(null);
             navigation?.openAgent({ agentId });
           }}
-          onAgentStarted={(agentId, goal) => agentStarted(card, agentId, goal)}
+          onAgentStarted={(goal) => agentStarted(card, goal)}
           onArchive={() => {
             setOpenCard(null);
             archive.mutate(card);

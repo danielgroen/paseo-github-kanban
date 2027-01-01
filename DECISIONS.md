@@ -1,5 +1,16 @@
 # Decisions
 
+## 2027-01-01: the chat about an issue is in its card, and a discussion can only change the issue
+
+Talking about an issue meant leaving it, and what you agreed on had to be copied back by hand.
+
+- The card shows Paseo's own chat (`AgentChat`) instead of one of our own, so messages, tools and questions look the same.
+- A discussion gets two plugin tools, to read and to update its own issue. Everything else that writes is refused, so it
+  needs no worktree. Building is always a separate chat.
+- An update is refused when the issue isn't what the agent last read. That is checked by the plugin, not asked of the agent.
+- A discussion has a plain text field: Paseo's full one can switch the agent to a mode that is allowed to write.
+- Escape is a Paseo shortcut with a scope. With a key listener of our own, Escape in the chat also stopped the agent.
+
 ## 2027-01-01: a new issue is a chat message, saved first and written up after
 
 One field instead of a form, because noting an idea should take seconds and the agent can work out the title, type,

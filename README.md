@@ -71,6 +71,8 @@ The pencil at the top edits the title and description. Next to it you can copy t
 
 When a pull request will close the issue, the card view shows it with its checks. **Merge pull request** merges it, after a confirmation and with the merge method you last used in that repo. The button is off while GitHub wouldn't allow the merge, with the reason next to it. **View changes** opens the diff on GitHub.
 
+Escape closes the card, or the menu in front of it, and leaves a working agent alone. You can change the key in Paseo under **Settings → Shortcuts**. A message you didn't send is still there when you open the card again.
+
 ## List view
 
 The toggle at the end of the filter row switches between the board and a **list view**. Priority and type are icons in both, with the type icons styled after Jira: a blue tick box for a task, a green bookmark for a feature and a red bug. Low priority is a blue arrow, as in Jira. The filters use the same icons. The list shows every card on one page, grouped by column, with its repo, labels, assignee and last update. Paseo remembers which view you chose.
@@ -79,13 +81,15 @@ The toggle at the end of the filter row switches between the board and a **list 
 
 To see the board first when you open Paseo, switch on **Open Kanban when Paseo starts** in the plugin's settings.
 
-Open a card: the field at the bottom starts an agent on it. If there is already a chat about the issue, you see that first, with **Go to chat** and **Start a new chat**. The plugin recognises chats it started, and chats on the branch of a pull request that closes the issue. The ▶ button on a card or list row opens the card with that field ready to type in. Your own message is optional, because a standard text goes along with it; **Standard text** shows it and lets you edit it. Pick an agent under the field and press **Start agent**. The plugin:
+Open a card: the field at the bottom starts an agent on it, and the conversation then takes its place. On a narrow screen the issue and the chat each get a tab. You can answer there, switch between the chats about the issue, start another with **+**, or open the chat in Paseo itself. The plugin recognises chats it started, and chats on the branch of a pull request that closes the issue. The ▶ button on a card or list row opens the card with that field ready to type in. Your own message is optional, because a standard text goes along with it; **Standard text** shows it and lets you edit it. Pick an agent under the field and press **Start agent**. The plugin:
 
 1. Creates a workspace on a new worktree branched from the project.
 2. Starts the agent there with the issue attached.
 3. Moves the card to **In progress**.
 
-Switch from **Build** to **Discuss** to talk the issue through first. The agent reads the issue and the code, says what it thinks and waits for your go-ahead. The conversation goes on in Paseo's own chat, and the card stays where it is.
+Switch from **Build** to **Discuss** to talk the issue through first. The agent reads the issue and the code, and says what it thinks. Ask for a change, such as "make this smaller", and it updates the issue's title or description. The card stays where it is.
+
+A discussion runs in the project's own checkout, without a worktree, and can't change files: everything except reading files and updating this one issue is refused. If the issue changed since the agent last read it, its update is refused too and it has to read the issue again, so your own edits stay. To build, start a new chat from the card. Changing the issue needs an agent that accepts tools from Paseo plugins.
 
 In Build, the first message tells the agent to open a pull request that includes `Closes #N`. The card then moves on its own:
 
