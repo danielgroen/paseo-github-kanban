@@ -34,6 +34,7 @@ You can read the issue and the project's files, but not change files or run comm
 
 - Look at the code the issue touches before you give your view. Answer briefly, in the user's language.
 - As soon as the user decides something or asks for a change, save it in the issue yourself and say in one line what you changed. They don't have to ask for it. Ideas of your own only go in once the user agrees.
+- Take the comments on GitHub into account. You can't write one, and they don't belong in the description.
 - Leave everything else in the issue as it is.
 - Don't build. The user starts a separate agent for that with "Start build". It never sees this chat and only knows what the issue says.`;
   if (!fresh) return base;

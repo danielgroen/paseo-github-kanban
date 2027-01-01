@@ -1,5 +1,21 @@
 # Decisions
 
+## 2027-01-02: comments from GitHub are in the card, and agents read them
+
+- Comments are shown, not copied into the description, so it stays clear who said what.
+- Writing one has its own button and field. In one field with the agent's messages, something meant for the agent would
+  sooner or later be public.
+- Agents get them from the plugin with the issue, as what Paseo attaches has only the title and description.
+- On a public repo a stranger could steer an agent with a comment, so those are left out for agents. In a private repo
+  everyone who can comment has access.
+
+## 2027-01-02: on a phone the title scrolls and the tabs are pages
+
+- A long title above the tabs took room for good. It scrolls with the description now, and the bar at the top has it on
+  one line from then on.
+- The build button is beside the tabs, in view on each of them. With a build there is a Build tab next to it, so the
+  button goes and starting another is in the menu.
+
 ## 2027-01-01: on a phone an issue is a screen, and the board one column wide
 
 - Paseo's back button leaves the screen it is on, and a window drawn over the board isn't one. So a phone opens an issue,

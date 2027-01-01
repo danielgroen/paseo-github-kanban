@@ -120,6 +120,21 @@ export const updateCardRpc = defineRpc({
 });
 export type CardPatch = Omit<z.infer<(typeof updateCardRpc)["input"]>, "repo" | "boardId" | "number">;
 
+const issueRef = { repo: z.string(), number: z.number().int().positive() };
+export const listCommentsRpc = defineRpc({
+  name: "comments.list",
+  input: z.object(issueRef),
+  output: z.object({
+    comments: z.array(z.object({ id: z.string(), url: z.string(), author: z.string(), body: z.string(), createdAt: z.string(), trusted: z.boolean() })),
+  }),
+});
+
+export const addCommentRpc = defineRpc({
+  name: "comments.add",
+  input: z.object({ ...issueRef, body: z.string().trim().min(1) }),
+  output: z.object({}),
+});
+
 // Hide a card: an open issue is closed as "not planned"; a done one gets the
 // kanban:archived label so its completed status stays. Both are hidden.
 export const archiveCardRpc = defineRpc({
