@@ -1,5 +1,5 @@
 import { Icon, ScrollView } from "@getpaseo/plugin/client/react-native";
-import { useRef } from "react";
+import { type ReactNode, useRef } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { Card } from "../shared/board";
 import { type FilterId, type Filters, NONE, type Sort, SORTS } from "../shared/filters";
@@ -49,6 +49,9 @@ export function FilterBar({
   filters,
   sort,
   options,
+  leading,
+  trailing,
+  hiddenCount,
   onOpen,
   onReverse,
   onReset,
@@ -58,6 +61,10 @@ export function FilterBar({
   filters: Filters;
   sort: Sort;
   options: Record<FilterId, MenuOption[]>;
+  // How the board is shown: before the filters and at the end of the row.
+  leading: ReactNode;
+  trailing: ReactNode;
+  hiddenCount: number;
   onOpen(id: string, button: View | null): void;
   onReverse(): void;
   onReset(): void;
@@ -65,6 +72,7 @@ export function FilterBar({
   const filtering = FILTER_IDS.some((id) => filters[id].length > 0);
   const items = (
     <>
+      {leading}
       {FILTER_IDS.map((id) => {
         const picked = filters[id];
         const only = picked.length === 1 ? options[id].find((o) => o.value === picked[0])?.label ?? picked[0] : null;
@@ -93,6 +101,14 @@ export function FilterBar({
         accessibilityLabel="Reverse the order"
         onPress={onReverse}
       />
+      <MenuButton
+        theme={theme}
+        icon="Eye"
+        label={hiddenCount > 0 ? `Fields (${hiddenCount} hidden)` : "Fields"}
+        accessibilityLabel="Choose which fields to show"
+        onOpen={(button) => onOpen("fields", button)}
+      />
+      {trailing}
     </>
   );
   return compact ? (
@@ -120,7 +136,7 @@ export function MenuButton({
   onOpen,
 }: {
   theme: Theme;
-  icon?: string;
+  icon?: string | ReactNode;
   label: string;
   accessibilityLabel: string;
   active?: boolean;
@@ -147,7 +163,7 @@ export function MenuButton({
         backgroundColor: pressed || active ? theme.colors.surface2 : "transparent",
       })}
     >
-      {icon ? <Icon name={icon} size={13} color={color} /> : null}
+      {typeof icon === "string" ? <Icon name={icon} size={13} color={color} /> : icon}
       <Text style={{ flexShrink: 1, color, fontSize: 12, fontWeight: "500" }} numberOfLines={1}>
         {label}
       </Text>

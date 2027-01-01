@@ -4,6 +4,7 @@ import { Icon } from "@getpaseo/plugin/client/react-native";
 import { Pressable, Text, View } from "react-native";
 import type { Card, ColumnId, DraftStatus, Schedule } from "../shared/board";
 import { taskProgress } from "../shared/tasks";
+import { isWeb } from "./web";
 import { runAtLabel } from "../shared/time";
 
 export type Theme = PluginSurfaceProps["theme"];
@@ -24,6 +25,41 @@ const GITHUB_COLORS: Record<string, string> = {
   PURPLE: "#8b5cf6",
 };
 const githubColor = (name: string) => GITHUB_COLORS[name] ?? GITHUB_COLORS.GRAY;
+
+// A dashed edge. CSS has no say in how long dashes are, so on the web it's a
+// drawing; the phone apps use the plain border.
+export function dashed(color: string, { radius = 10, opacity = 1 } = {}): object {
+  if (!isWeb) return { borderRadius: radius, borderWidth: 1, borderStyle: "dashed", borderColor: color };
+  // Half of the stroke falls outside, which leaves 1.5 px.
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"><rect width="100%" height="100%" rx="${radius}" fill="none" stroke="${color}" stroke-opacity="${opacity}" stroke-width="3" stroke-dasharray="12 9"/></svg>`;
+  return { borderRadius: radius, backgroundImage: `url("data:image/svg+xml,${encodeURIComponent(svg)}")` };
+}
+
+// The way to a new issue, below the ones there are.
+export function NewIssueTile({ theme, slim, onPress }: { theme: Theme; slim?: boolean; onPress(): void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Create new issue"
+      onPress={onPress}
+      style={({ pressed }) => ({
+        minHeight: slim ? 44 : 64,
+        flexShrink: 0,
+        alignItems: "center",
+        justifyContent: "center",
+        ...dashed(theme.colors.foregroundMuted, { opacity: 0.35 }),
+        backgroundColor: pressed ? theme.colors.surface2 : "transparent",
+      })}
+    >
+      <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13 }} selectable={false}>
+        Create new issue
+      </Text>
+    </Pressable>
+  );
+}
+
+// GitHub's own green, whatever the theme's accent is.
+export const GREEN = "#1f883d";
 
 export function Button({
   theme,

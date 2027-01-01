@@ -50,7 +50,7 @@ export function cardRef(card: BoardCard): string {
 
 // One query per project, shared with the single-project view's cache.
 // Waits while `boardId` is undefined: the GitHub project to use isn't known yet.
-export function useBoards(projects: readonly PaseoProject[], boardId: string | null | undefined, refetchInterval: number | false) {
+export function useBoards(projects: readonly PaseoProject[], boardId: string | null | undefined, { refetchInterval, refetchOnWindowFocus }: { refetchInterval: number | false; refetchOnWindowFocus: boolean }) {
   const loadBoard = useRpc(loadBoardRpc);
   const queries = useQueries({
     queries: projects.map((project) => ({
@@ -58,6 +58,9 @@ export function useBoards(projects: readonly PaseoProject[], boardId: string | n
       queryFn: () => loadBoard({ cwd: project.projectRootPath, boardId: boardId ?? null }),
       enabled: boardId !== undefined,
       refetchInterval,
+      // Also when you come back to the board, if what it shows isn't brand new.
+      refetchOnMount: true,
+      refetchOnWindowFocus,
       staleTime: 30_000,
     })),
   });

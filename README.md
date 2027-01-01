@@ -40,24 +40,28 @@ In the card view, **Close issue** closes it as completed and the card moves to D
 
 To clear out Done, use the archive button on a done card or **Clear** in the Done column's heading.
 
-The board refreshes every 5 minutes and when you press refresh. The number next to **Kanban** in the sidebar is how many issues are in review, whatever the board is filtered on. It refreshes every 5 minutes too, also while the board is closed.
+The board refreshes every 5 minutes, when you come back to it and when you press refresh. **Open on GitHub** opens the same board there. The number next to **Kanban** in the sidebar is how many issues are in review, whatever the board is filtered on. It refreshes every 5 minutes too, also while the board is closed.
 
 ## New issues
 
-**New issue**, or the **Create new issue** tile in To do, opens a chat window. Type your idea and press Enter:
+**New issue**, or the **Create new issue** tile below the To do cards, opens a chat window. Pick the project, type your idea and press Enter:
 
 1. Your message becomes an issue right away, with its first line as the title, so nothing gets lost. You can type the next one immediately.
 2. The agent you last started reads the project's code and fills in the title, description, type, priority and labels. The card says **Being written up…** until it's done. Questions it has go at the end of the description.
 
 The agent runs hidden in the project's own checkout, without a worktree. It is told to only read, and Claude, Codex and OpenCode are also started in a mode that asks before writing or can't write. The plugin saves its answer, and only uses types, priorities and labels the repo has. If you edit the title or description in the meantime, your text stays. If the agent fails, or Paseo restarts halfway, the issue stays as you typed it.
 
-Under the field you pick the project, which is remembered, and optionally labels. Projects that share a GitHub repo appear once. In the browser and the desktop app you can also add or paste images and text files. Text files are added to the description. Images only go to the agent, which describes them, because GitHub has no API to upload them to an issue.
+No project is selected for you, and the window asks again each time you open it. Projects that share a GitHub repo appear once. Under the field you can switch to another project, and add a type, priority or labels. What you leave out, the agent decides.
+
+In the browser and the desktop app you can also add images and text files: with the paperclip, by pasting, or by dropping them anywhere on the window. Text files are added to the description. Images only go to the agent, which describes them, because GitHub has no API to upload them to an issue.
 
 ## Filters and sorting
 
 Cards show their project's icon from Paseo (a coloured letter for a project without one), type, priority, labels and how far their task list is. The bar above the board filters on repo, type, priority and label, and sorts by priority, last update, creation date or repo, in either direction. Paseo remembers your choices. Done is sorted by last update when you sort by priority.
 
 **Type** is GitHub's issue type. **Priority** is the issue field with that name; its options are ranked in the order they have on GitHub.
+
+**Fields** chooses what cards and rows show: project, number, type, priority, task progress, labels, assignees and, in the list, the last update. Paseo remembers it.
 
 ## Card view
 
@@ -69,7 +73,7 @@ When a pull request will close the issue, the card view shows it with its checks
 
 ## List view
 
-The toggle in the header switches between the board and a **list view**. Priority and type are icons in both, with the type icons styled after Jira: a blue tick box for a task, a green bookmark for a feature and a red bug. Low priority is a blue arrow, as in Jira. The filters use the same icons. The list shows every card on one page, grouped by column, with its repo, labels, assignee and last update. Paseo remembers which view you chose.
+The toggle in front of the filters switches between the board and a **list view**. Priority and type are icons in both, with the type icons styled after Jira: a blue tick box for a task, a green bookmark for a feature and a red bug. Low priority is a blue arrow, as in Jira. The filters use the same icons. The list shows every card on one page, grouped by column, with its repo, labels, assignee and last update. Paseo remembers which view you chose.
 
 ## Starting an agent
 

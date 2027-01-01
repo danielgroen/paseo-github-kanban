@@ -21,7 +21,7 @@ export function BoardSidebarItem({ theme, currentScreen, openScreen }: PluginSid
   }, [ready]);
   const active = currentScreen?.screenId === "board";
   // While the board is open it does the polling.
-  const { boards } = useBoardData(usePrefs(), !active);
+  const { boards } = useBoardData(usePrefs(), { poll: !active, focus: false });
   const count = boards.cards.filter((card) => card.onBoard && card.column === "in-review").length;
   return (
     <SidebarRow

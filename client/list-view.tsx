@@ -1,6 +1,7 @@
 import { ScrollView } from "@getpaseo/plugin/client/react-native";
 import { Pressable, Text, View } from "react-native";
 import { COLUMNS, type ColumnId, type DraftStatus, type Schedule } from "../shared/board";
+import type { FieldId } from "../shared/fields";
 import { timeAgo } from "../shared/time";
 import {
   ColumnHeading,
@@ -9,6 +10,7 @@ import {
   LabelPill,
   LANE_COLOR,
   fieldsLabel,
+  NewIssueTile,
   PriorityTag,
   ScheduleBadge,
   TaskProgress,
@@ -31,6 +33,8 @@ export function ListView({
   onStartAgent,
   onArchive,
   onClearDone,
+  onCreate,
+  shows,
 }: {
   theme: Theme;
   compact: boolean;
@@ -42,6 +46,8 @@ export function ListView({
   onStartAgent(key: string): void;
   onArchive(key: string): void;
   onClearDone(): void;
+  onCreate?(): void;
+  shows(field: FieldId): boolean;
 }) {
   return (
     <ScrollView
@@ -63,7 +69,7 @@ export function ListView({
                 ) : null
               }
             />
-            {cards.length === 0 ? (
+            {cards.length === 0 ? column.id === "todo" && onCreate ? null : (
               <View style={{ height: 40, borderRadius: 10, backgroundColor: LANE_COLOR }} />
             ) : (
               <View
@@ -83,6 +89,7 @@ export function ListView({
                     compact={compact}
                     schedule={schedules.get(card.key)}
                     draft={drafts.get(card.key)}
+                    shows={shows}
                     first={index === 0}
                     open={card.key === openKey}
                     onPress={() => onOpen(card.key)}
@@ -92,6 +99,7 @@ export function ListView({
                 ))}
               </View>
             )}
+            {column.id === "todo" && onCreate ? <NewIssueTile theme={theme} slim onPress={onCreate} /> : null}
           </View>
         );
       })}
@@ -105,6 +113,7 @@ function ListRow({
   compact,
   schedule,
   draft,
+  shows,
   first,
   open,
   onPress,
@@ -116,6 +125,7 @@ function ListRow({
   compact: boolean;
   schedule?: Schedule;
   draft?: DraftStatus;
+  shows(field: FieldId): boolean;
   first: boolean;
   open: boolean;
   onPress(): void;
@@ -126,6 +136,8 @@ function ListRow({
   const title = { color: theme.colors.foreground, fontSize: 14, lineHeight: 20 };
   const age = timeAgo(card.updatedAt);
   const ref = cardRef(card);
+  const number = shows("number") ? `#${card.number}` : "";
+  const place = shows("project") ? `${repoName(card)}${number}` : number;
   return (
     <Pressable
       accessibilityRole="button"
@@ -144,8 +156,8 @@ function ListRow({
     >
       {/* Fixed slots, also when empty, so every row lines up. */}
       <View style={{ flexDirection: "row", gap: 6 }}>
-        <View style={{ width: 16 }}>{card.priority ? <PriorityTag priority={card.priority} /> : null}</View>
-        <View style={{ width: 16 }}>{card.type ? <TypeTag type={card.type} /> : null}</View>
+        {shows("priority") ? <View style={{ width: 16 }}>{card.priority ? <PriorityTag priority={card.priority} /> : null}</View> : null}
+        {shows("type") ? <View style={{ width: 16 }}>{card.type ? <TypeTag type={card.type} /> : null}</View> : null}
       </View>
       {compact ? (
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
@@ -154,44 +166,52 @@ function ListRow({
           </Text>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <Text style={[muted, { flexShrink: 1 }]} numberOfLines={1}>
-              {age} · {ref}
+              {[shows("updated") && age, place].filter(Boolean).join(" · ")}
             </Text>
-            <TaskProgress theme={theme} body={card.body} />
+            {shows("tasks") ? <TaskProgress theme={theme} body={card.body} /> : null}
             {schedule ? <ScheduleBadge theme={theme} schedule={schedule} /> : null}
             {draft ? <DraftBadge theme={theme} draft={draft} /> : null}
           </View>
         </View>
       ) : (
         <>
-          <Text style={[muted, { width: 40, fontVariant: ["tabular-nums"] }]} numberOfLines={1}>
-            #{card.number}
-          </Text>
+          {shows("number") ? (
+            <Text style={[muted, { width: 40, fontVariant: ["tabular-nums"] }]} numberOfLines={1}>
+              #{card.number}
+            </Text>
+          ) : null}
           <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 8 }}>
             <Text style={[title, { flexShrink: 1 }]} numberOfLines={1}>
               {card.title}
             </Text>
-            {card.labels.slice(0, 2).map((label) => (
+            {(shows("labels") ? card.labels : []).slice(0, 2).map((label) => (
               <LabelPill key={label.name} theme={theme} name={label.name} color={label.color} />
             ))}
-            {card.labels.length > 2 ? <Text style={muted}>+{card.labels.length - 2}</Text> : null}
+            {shows("labels") && card.labels.length > 2 ? <Text style={muted}>+{card.labels.length - 2}</Text> : null}
           </View>
           {draft ? <DraftBadge theme={theme} draft={draft} /> : null}
           {schedule ? <ScheduleBadge theme={theme} schedule={schedule} /> : null}
-          {card.assignees.length > 0 ? (
+          {shows("assignees") && card.assignees.length > 0 ? (
             <Text style={muted} numberOfLines={1}>
               @{card.assignees[0]}
               {card.assignees.length > 1 ? ` +${card.assignees.length - 1}` : ""}
             </Text>
           ) : null}
-          <View style={{ width: 56 }}>
-            <TaskProgress theme={theme} body={card.body} />
-          </View>
-          <View style={{ width: 160, flexDirection: "row" }}>
-            <RepoTag theme={theme} project={card.project} name={repoName(card)} />
-          </View>
-          <Text style={[muted, { width: 48, textAlign: "right", fontVariant: ["tabular-nums"] }]} numberOfLines={1}>
-            {age}
-          </Text>
+          {shows("tasks") ? (
+            <View style={{ width: 56 }}>
+              <TaskProgress theme={theme} body={card.body} />
+            </View>
+          ) : null}
+          {shows("project") ? (
+            <View style={{ width: 160, flexDirection: "row" }}>
+              <RepoTag theme={theme} project={card.project} name={repoName(card)} />
+            </View>
+          ) : null}
+          {shows("updated") ? (
+            <Text style={[muted, { width: 48, textAlign: "right", fontVariant: ["tabular-nums"] }]} numberOfLines={1}>
+              {age}
+            </Text>
+          ) : null}
         </>
       )}
       {/* Same slot either way so rows line up: start open cards, archive done ones. */}

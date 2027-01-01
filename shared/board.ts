@@ -46,7 +46,7 @@ export const listBoardsRpc = defineRpc({
   name: "boards.list",
   input: z.object({}),
   // `owner` is null for your own projects.
-  output: z.object({ boards: z.array(z.object({ id: z.string(), title: z.string(), owner: z.string().nullable() })) }),
+  output: z.object({ boards: z.array(z.object({ id: z.string(), title: z.string(), url: z.string(), owner: z.string().nullable() })) }),
 });
 
 export const loadBoardRpc = defineRpc({
@@ -66,6 +66,9 @@ export const createCardRpc = defineRpc({
     files: z.array(z.object({ name: z.string(), text: z.string() })),
     // For the agent only: GitHub has no API to put images in an issue.
     images: z.array(z.object({ data: z.string(), mimeType: z.string() })),
+    // Null, or no labels, leaves it to the agent.
+    type: z.string().nullable(),
+    priority: z.string().nullable(),
     labels: z.array(z.string()),
     // What the agent can choose from.
     fields: fieldsSchema,
@@ -223,7 +226,7 @@ export const boardSettings = defineSettings({
       .default({ repos: [], types: [], priorities: [], labels: [] }),
     // A GitHub project id, "labels" for no project, or null to use your only open project.
     board: z.string().nullable().default(null),
-    // The Paseo project your last new issue went to.
-    project: z.string().nullable().default(null),
+    // Fields left off the cards and rows.
+    hidden: z.array(z.string()).default([]),
   }),
 });

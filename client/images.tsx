@@ -2,7 +2,7 @@ import { Icon } from "@getpaseo/plugin/client/react-native";
 import { useEffect, useState } from "react";
 import { Image, Pressable, Text, View } from "react-native";
 import { errorMessage, type Theme } from "./controls";
-import { isWeb, onPasteFiles, pickFiles, readAsBase64, type WebFile } from "./web";
+import { isWeb, onDropFiles, onPasteFiles, pickFiles, readAsBase64, type WebFile } from "./web";
 
 // What Paseo's agents.create takes: raw base64, no data: URL prefix.
 export type AgentImage = { data: string; mimeType: string };
@@ -26,7 +26,8 @@ async function readText(file: WebFile): Promise<TextFile> {
 export const canAttach = isWeb;
 
 // Images, and with `text` also text files, from a file picker or pasted while `active`.
-export function useAttachments(active: boolean, onError: (message: string) => void, { text = false } = {}) {
+// With `drop` they can be dragged in too; `over` is true while they hang above the window.
+export function useAttachments(active: boolean, onError: (message: string) => void, { text = false, drop = false } = {}) {
   const [images, setImages] = useState<AgentImage[]>([]);
   const [files, setFiles] = useState<TextFile[]>([]);
   const add = (added: WebFile[]) => {
@@ -49,10 +50,21 @@ export function useAttachments(active: boolean, onError: (message: string) => vo
     });
   }, [active]);
 
+  const [over, setOver] = useState(false);
+  useEffect(() => {
+    if (!active || !drop) return;
+    const stop = onDropFiles(setOver, add);
+    return () => {
+      stop();
+      setOver(false);
+    };
+  }, [active, drop]);
+
   const without = (index: number) => (_: unknown, i: number) => i !== index;
   return {
     images,
     files,
+    over,
     pick: () => pickFiles(text ? "" : "image/*", add),
     clear: () => {
       setImages([]);

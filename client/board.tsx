@@ -1,9 +1,10 @@
-import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
+import { openExternalUrl, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { Icon, Modal, ScrollView, useToast } from "@getpaseo/plugin/client/react-native";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { type CardPatch, COLUMNS, type ColumnId, type DraftStatus, type Schedule } from "../shared/board";
 import { compareCards, type FilterId, matches, NO_FILTERS, SORTS, type SortId } from "../shared/filters";
+import { type FieldId, fieldsFor, toggleHidden } from "../shared/fields";
 import { LABELS } from "../shared/projects";
 import { CardDetail } from "./card-detail";
 import {
@@ -13,10 +14,12 @@ import {
   DraftBadge,
   errorMessage,
   GitHubIcon,
+  GREEN,
   IconButton,
   LabelPill,
   LANE_COLOR,
   fieldsLabel,
+  NewIssueTile,
   PriorityTag,
   ScheduleBadge,
   TaskProgress,
@@ -55,10 +58,12 @@ type ViewMode = "board" | "list";
 export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) {
   const toast = useToast();
   const { prefs, ready: prefsReady, update: updatePrefs } = usePrefs();
-  const { view, sort, filters } = prefs;
+  const { view, sort, filters, hidden } = prefs;
+  const shows = (field: FieldId) => !hidden.includes(field);
 
-  const { projects, gitHubBoards, boardId, boards } = useBoardData({ prefs, ready: prefsReady }, true);
+  const { projects, gitHubBoards, boardId, boards } = useBoardData({ prefs, ready: prefsReady }, { poll: true, focus: true });
   const projectBoards = gitHubBoards.data?.boards ?? [];
+  const boardUrl = projectBoards.find((b) => b.id === boardId)?.url;
   // Save the automatic choice, or a second project would send you back to labels.
   useEffect(() => {
     if (prefsReady && boardId && prefs.board === null) updatePrefs({ board: boardId });
@@ -194,6 +199,8 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
         onArchive={archiveKey}
         onClearDone={() => setClearingDone(true)}
         drafts={drafts}
+        onCreate={startCreating}
+        shows={shows}
       />
     );
   } else if (layout.compact) {
@@ -219,6 +226,7 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
           cards={byColumn.get(compactColumn)!}
           drafts={drafts}
           onCreate={compactColumn === "todo" ? startCreating : undefined}
+          shows={shows}
           schedules={schedules}
           drag={drag}
           openKey={null}
@@ -252,6 +260,7 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
               cards={byColumn.get(column.id)!}
               drafts={drafts}
               onCreate={column.id === "todo" ? startCreating : undefined}
+              shows={shows}
               schedules={schedules}
               drag={drag}
               openKey={openCard}
@@ -294,6 +303,15 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
         options: SORTS.map((s) => ({ value: s.id, label: s.label })),
         selected: [sort.by],
         onSelect: (value) => updatePrefs({ sort: { by: value as SortId, reverse: false } }),
+      };
+    }
+    if (id === "fields") {
+      const fields = fieldsFor(view);
+      return {
+        options: fields.map((field) => ({ value: field.id, label: field.label })),
+        selected: fields.map((field) => field.id).filter(shows),
+        multiple: true,
+        onSelect: (value) => updatePrefs({ hidden: toggleHidden(hidden, value) }),
       };
     }
     if (id === "board") {
@@ -358,13 +376,13 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
           {layout.compact ? null : summary}
         </View>
         {layout.compact ? null : <View style={styles.spacer} />}
-        <ViewToggle theme={theme} view={view} onChange={(next) => updatePrefs({ view: next })} />
         <Button
           theme={theme}
-          icon="RotateCw"
-          accessibilityLabel="Refresh"
-          disabled={!projects.data?.length || boards.fetching}
-          onPress={() => boards.refetch()}
+          icon="ExternalLink"
+          label={layout.compact ? undefined : "Open on GitHub"}
+          accessibilityLabel={boardUrl ? "Open this board on GitHub" : "Open your issues on GitHub"}
+          disabled={boardId === undefined}
+          onPress={() => void openExternalUrl(boardUrl ?? "https://github.com/issues")}
         />
         <Button
           theme={theme}
@@ -372,9 +390,9 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
           label={layout.compact ? undefined : "New issue"}
           accessibilityLabel="New issue"
           icon="Plus"
-          primary
-          disabled={boards.repos.length === 0}
-          onPress={() => setCreating(true)}
+          color={GREEN}
+          disabled={!startCreating}
+          onPress={() => startCreating?.()}
         />
         {layout.compact ? <View style={{ width: "100%" }}>{summary}</View> : null}
       </View>
@@ -392,6 +410,16 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
           filters={filters}
           sort={sort}
           options={options}
+          leading={<ViewToggle theme={theme} view={view} onChange={(next) => updatePrefs({ view: next })} />}
+          trailing={
+            <IconButton
+              theme={theme}
+              icon="RotateCw"
+              accessibilityLabel={boards.fetching ? "Refreshing" : "Refresh from GitHub"}
+              onPress={() => !boards.fetching && void boards.refetch()}
+            />
+          }
+          hiddenCount={fieldsFor(view).filter((field) => !shows(field.id)).length}
           onOpen={menu.open}
           onReverse={() => updatePrefs({ sort: { ...sort, reverse: !sort.reverse } })}
           onReset={() => updatePrefs({ filters: NO_FILTERS })}
@@ -408,14 +436,7 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
           drafts={drafts}
           targets={boards.repos}
           boardId={boardId ?? null}
-          // The repo you filter on, else the one of your last issue, else one on this board.
-          defaultProjectId={
-            (filters.repos.length === 1 ? repos.find((r) => r.repo.nameWithOwner === filters.repos[0]) : undefined)?.project.projectId ??
-            boards.repos.find((r) => r.project.projectId === prefs.project)?.project.projectId ??
-            repos[0]?.project.projectId
-          }
           onClose={() => setCreating(false)}
-          onPickProject={(project) => updatePrefs({ project })}
           onCreated={putCard}
           onOpen={(key) => {
             setCreating(false);
@@ -469,7 +490,7 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
 
       {menu.menu && openMenu ? <Menu theme={theme} menu={menu.menu} {...openMenu} onClose={menu.close} /> : null}
 
-      <DragOverlay drag={drag}>{(dragged) => <CardTile theme={theme} card={dragged} lifted />}</DragOverlay>
+      <DragOverlay drag={drag}>{(dragged) => <CardTile theme={theme} card={dragged} shows={shows} lifted />}</DragOverlay>
     </View>
   );
 }
@@ -548,6 +569,7 @@ function Column({
   onArchive,
   onClearDone,
   onCreate,
+  shows,
 }: {
   theme: Theme;
   column?: ColumnId;
@@ -563,8 +585,9 @@ function Column({
   onStartAgent(key: string): void;
   onArchive(key: string): void;
   onClearDone?(): void;
-  // Shows a tile for a new issue above the cards.
+  // Shows a tile for a new issue below the cards.
   onCreate?(): void;
+  shows(field: FieldId): boolean;
 }) {
   const dropping = !!column && drag.hover === column && drag.dragging?.card.column !== column;
   return (
@@ -595,11 +618,11 @@ function Column({
         />
       ) : null}
       <ScrollView
-        style={{ flex: 1 }}
+        // Only as tall as its cards, so the tile follows the last one and stays in view when they scroll.
+        style={onCreate ? { flexGrow: 0, flexShrink: 1 } : { flex: 1 }}
         scrollEnabled={!drag.active}
-        contentContainerStyle={{ gap: 8, paddingHorizontal: compact ? 16 : 0, paddingBottom: 16 }}
+        contentContainerStyle={{ gap: 8, paddingHorizontal: compact ? 16 : 0, paddingBottom: onCreate ? 0 : 16 }}
       >
-        {onCreate ? <NewIssueTile theme={theme} onPress={onCreate} /> : null}
         {/* An empty column needs no text: the lane shows it's there. A phone has no lanes. */}
         {cards.length === 0 && compact && !onCreate ? (
           <View style={{ height: 96, borderRadius: 10, backgroundColor: LANE_COLOR }} />
@@ -611,6 +634,7 @@ function Column({
                 card={card}
                 schedule={schedules.get(card.key)}
                 draft={drafts.get(card.key)}
+                shows={shows}
                 open={card.key === openKey}
                 onPress={() => !drag.justDropped() && onOpen(card.key)}
                 onStartAgent={() => onStartAgent(card.key)}
@@ -622,32 +646,12 @@ function Column({
           ))
         )}
       </ScrollView>
+      {onCreate ? (
+        <View style={{ flexShrink: 0, paddingHorizontal: compact ? 16 : 0, paddingBottom: compact ? 16 : 0 }}>
+          <NewIssueTile theme={theme} onPress={onCreate} />
+        </View>
+      ) : null}
     </View>
-  );
-}
-
-function NewIssueTile({ theme, onPress }: { theme: Theme; onPress(): void }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Create new issue"
-      onPress={onPress}
-      style={({ pressed }) => ({
-        minHeight: 72,
-        alignItems: "center",
-        justifyContent: "center",
-        padding: 12,
-        borderRadius: 10,
-        borderWidth: 1,
-        borderStyle: "dashed",
-        borderColor: theme.colors.foregroundMuted,
-        backgroundColor: pressed ? theme.colors.surface2 : "transparent",
-      })}
-    >
-      <Text style={{ color: theme.colors.foregroundMuted, fontSize: 14, fontWeight: "500" }} selectable={false}>
-        Create new issue
-      </Text>
-    </Pressable>
   );
 }
 
@@ -656,6 +660,7 @@ function CardTile({
   card,
   schedule,
   draft,
+  shows,
   lifted,
   open,
   onPress,
@@ -668,6 +673,7 @@ function CardTile({
   card: BoardCard;
   schedule?: Schedule;
   draft?: DraftStatus;
+  shows(field: FieldId): boolean;
   // The copy that follows the pointer while dragging.
   lifted?: boolean;
   // Its details are showing.
@@ -698,9 +704,9 @@ function CardTile({
       })}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <RepoIcon project={card.project} name={repoName(card)} size={20} />
+        {shows("project") ? <RepoIcon project={card.project} name={repoName(card)} size={20} /> : null}
         <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }} numberOfLines={1} selectable={false}>
-          #{card.number}
+          {shows("number") ? `#${card.number}` : ""}
         </Text>
         <View style={{ flex: 1 }} />
         {schedule ? <ScheduleBadge theme={theme} schedule={schedule} /> : null}
@@ -716,13 +722,13 @@ function CardTile({
       </Text>
       {draft ? <DraftBadge theme={theme} draft={draft} /> : null}
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 10, rowGap: 6 }}>
-        {card.type ? <TypeTag type={card.type} size={14} /> : null}
-        {card.priority ? <PriorityTag priority={card.priority} /> : null}
-        <TaskProgress theme={theme} body={card.body} />
-        {card.labels.map((label) => (
+        {card.type && shows("type") ? <TypeTag type={card.type} size={14} /> : null}
+        {card.priority && shows("priority") ? <PriorityTag priority={card.priority} /> : null}
+        {shows("tasks") ? <TaskProgress theme={theme} body={card.body} /> : null}
+        {(shows("labels") ? card.labels : []).map((label) => (
           <LabelPill key={label.name} theme={theme} name={label.name} color={label.color} />
         ))}
-        {card.assignees.map((login) => (
+        {(shows("assignees") ? card.assignees : []).map((login) => (
           <Text key={login} style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>
             @{login}
           </Text>

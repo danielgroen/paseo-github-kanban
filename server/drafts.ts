@@ -24,11 +24,11 @@ export async function createIssue(
   input: Input,
   { paseo }: { paseo: PaseoApi },
 ): Promise<RpcOutput<typeof createCardRpc>> {
-  const { repo, boardId, labels } = input;
+  const { repo, boardId, type, priority, labels } = input;
   const files = filesSection(input.files);
   const issue = noteToIssue(input.text);
   const from = { title: issue.title, body: joinSections(issue.body, files) };
-  const card = await createCard({ repo, boardId, labels, ...from });
+  const card = await createCard({ repo, boardId, type, priority, labels, ...from });
   if (input.config) {
     const status = { repo, number: card.number, error: null };
     const key = `${repo}#${card.number}`;
