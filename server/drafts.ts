@@ -1,9 +1,10 @@
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
-import type { createCardRpc, DraftStatus, listDraftsRpc } from "../shared/board";
-import { draftPrompt, filesSection, joinSections, noteToIssue, parseDraft } from "../shared/draft";
-import { type AgentConfig, readOnly } from "../shared/start-agent";
-import { createCard, saveDraft } from "./board";
+import type { Card, createCardRpc, DraftStatus, listDraftsRpc } from "../shared/board";
+import { discussInstructions } from "../shared/chats";
+import { filesSection, joinSections, noteToIssue } from "../shared/draft";
+import { type AgentConfig, startAgent } from "../shared/start-agent";
+import { createCard } from "./board";
 
 type PaseoApi = PluginHandlerContext["paseo"];
 type Input = RpcInput<typeof createCardRpc>;
@@ -12,15 +13,21 @@ const TIMEOUT = 10 * 60_000;
 // Long enough to notice on the card; the issue itself is fine.
 const SHOW_ERROR = 30 * 60_000;
 
-// ponytail: in memory, so a restart in the middle leaves the issue as you typed it.
-const drafts = new Map<string, DraftStatus>();
+// New issues that still read as you typed them, with the text files that go below
+// the agent's version.
+// ponytail: in memory, so after a restart a card no longer says it's being written up.
+const drafts = new Map<string, { status: DraftStatus; files: string }>();
+const keyOf = (repo: string, number: number) => `${repo}#${number}`;
 
 export function listDrafts(): RpcOutput<typeof listDraftsRpc> {
-  return { drafts: [...drafts.values()] };
+  return { drafts: [...drafts.values()].map(({ status }) => status) };
 }
 
-// Saves the note as an issue first, so it can't get lost, and answers. The
-// agent writes it up after that.
+export const draftFiles = (repo: string, number: number) => drafts.get(keyOf(repo, number))?.files;
+export const endDraft = (repo: string, number: number) => void drafts.delete(keyOf(repo, number));
+
+// Saves the note as an issue first, so it can't get lost, and answers. After that
+// a discussion starts on it, whose agent writes it up.
 export async function createIssue(
   input: Input,
   { paseo }: { paseo: PaseoApi },
@@ -28,48 +35,30 @@ export async function createIssue(
   const { repo, boardId, type, priority, labels } = input;
   const files = filesSection(input.files);
   const issue = noteToIssue(input.text);
-  const from = { title: issue.title, body: joinSections(issue.body, files) };
-  const card = await createCard({ repo, boardId, type, priority, labels, ...from });
+  const card = await createCard({ repo, boardId, type, priority, labels, title: issue.title, body: joinSections(issue.body, files) });
   if (input.config) {
-    const status = { repo, number: card.number, error: null };
-    const key = `${repo}#${card.number}`;
-    drafts.set(key, status);
-    void writeUp(paseo, input, files)
-      .then((draft) => saveDraft({ repo, number: card.number, from, draft }))
-      .then(
-        () => drafts.delete(key),
-        (error) => {
-          drafts.set(key, { ...status, error: error instanceof Error ? error.message : String(error) });
-          setTimeout(() => drafts.delete(key), SHOW_ERROR).unref();
-        },
-      );
+    const key = keyOf(repo, card.number);
+    const draft = { status: { repo, number: card.number, error: null as string | null }, files };
+    drafts.set(key, draft);
+    void discuss(paseo, input, card)
+      .then(() => {
+        // Saving the issue already ended it.
+        if (drafts.get(key) === draft) throw new Error("The agent answered without changing the issue.");
+      })
+      .catch((error) => {
+        if (drafts.get(key) !== draft) return;
+        draft.status = { ...draft.status, error: error instanceof Error ? error.message : String(error) };
+        setTimeout(() => drafts.get(key) === draft && drafts.delete(key), SHOW_ERROR).unref();
+      });
   }
   return card;
 }
 
-// Runs the agent in the project's own checkout, hidden and only reading: writing
-// an issue needs the code, not a worktree.
-async function writeUp(paseo: PaseoApi, { repo, text, images, fields, project, config }: Input, files: string) {
-  const workspace = await paseo.workspaces.create({
-    title: "New issue",
-    background: true,
-    source: { kind: "directory", path: project.projectRootPath, projectId: project.projectId },
-  });
-  try {
-    const agent = await workspace.agents.create({
-      background: true,
-      config: readOnly(config as AgentConfig, "You can only read files here. Answer with the JSON object."),
-      prompt: draftPrompt({ repo, note: joinSections(text, files), fields, images: images.length }),
-      images,
-    });
-    const result = await agent.waitForFinish(TIMEOUT);
-    if (result.status !== "idle") {
-      throw new Error(result.error ?? (result.status === "timeout" ? "The agent took too long." : "The agent stopped before it was done."));
-    }
-    const draft = parseDraft(result.lastMessage ?? "", fields);
-    return { ...draft, body: joinSections(draft.body, files) };
-  } finally {
-    // Only this hidden workspace; the checkout is yours and stays.
-    await workspace.archive().catch(() => {});
+async function discuss(paseo: PaseoApi, { repo, text, images, fields, project, config }: Input, card: Card) {
+  const systemPrompt = discussInstructions({ repo, number: card.number }, { ...fields, images: images.length });
+  const id = await startAgent(paseo, { card, project, config: { ...(config as AgentConfig), systemPrompt }, prompt: text, goal: "discuss", images });
+  const result = await paseo.agents.ref(id).waitForFinish(TIMEOUT);
+  if (result.status !== "idle") {
+    throw new Error(result.error ?? (result.status === "timeout" ? "The agent took too long." : "The agent stopped before it was done."));
   }
 }

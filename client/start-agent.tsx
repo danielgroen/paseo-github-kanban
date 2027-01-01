@@ -1,15 +1,14 @@
 import type { PaseoAgentConfig, PaseoApi } from "./paseo-types";
-import { usePaseo, useSettings } from "@getpaseo/plugin/client";
+import { usePaseo, useRpc, useSettings } from "@getpaseo/plugin/client";
 import { Icon, TextInput, useToast } from "@getpaseo/plugin/client/react-native";
-import { SettingsCard, SettingsSelect } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, type RefObject, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { boardSettings, type Card } from "../shared/board";
-import { type AgentGoal, READ_TOOL, UPDATE_TOOL } from "../shared/chats";
+import { boardSettings, type Card, updateCardRpc } from "../shared/board";
+import { discussInstructions } from "../shared/chats";
 import { type AgentConfig, startAgent } from "../shared/start-agent";
 import { runAtLabel, schedulePresets } from "../shared/time";
-import { Button, errorMessage, IconButton, inputStyle, ScheduleBadge, type Theme } from "./controls";
+import { Button, errorMessage, GREEN, IconButton, inputStyle, ScheduleBadge, type Theme } from "./controls";
 import { MenuButton } from "./filter-bar";
 import { AttachmentThumbs, canAttach, useAttachments } from "./images";
 import { Menu, useMenu } from "./menu";
@@ -18,23 +17,9 @@ import { isWeb } from "./web";
 
 const NOW = "now";
 
-const GOALS = [
-  { id: "build", label: "Build", icon: "Hammer" },
-  { id: "discuss", label: "Discuss", icon: "MessageCircle" },
-] as const;
-
-export function agentPrompt(card: Card, repo: string, goal: AgentGoal = "build"): string {
-  const issue = `GitHub issue #${card.number} in ${repo}: ${card.title}\nThe issue is attached.`;
-  if (goal === "discuss") {
-    return `Let's discuss ${issue}
-
-You can read the issue and the project's files here, but not change files. Look at the code it touches, then tell me briefly whether it is still relevant, how you would approach it and what you need me to decide. If I ask something below, answer that instead.
-
-The issue itself you can change: when I ask for it, read it with ${READ_TOOL} and save it with ${UPDATE_TOOL}. Keep what I didn't mention, and don't change it without being asked.
-
-Don't build anything in this chat. When we agree, I start a separate agent from the issue, and it only knows what the issue says.`;
-  }
-  return `Work on ${issue}
+export function buildPrompt(card: Card, repo: string): string {
+  return `Work on GitHub issue #${card.number} in ${repo}: ${card.title}
+The issue is attached.
 
 When you're done:
 Commit your work and open a pull request whose description includes "Closes #${card.number}".`;
@@ -131,135 +116,267 @@ export function useAgentPicker(cwd: string) {
   return { query, options, agent, thinking, config, setAgent, setThinking, remember };
 }
 
-export function AgentPicker({ theme, picker }: { theme: Theme; picker: ReturnType<typeof useAgentPicker> }) {
-  const { query, options, agent, thinking } = picker;
+type Picker = ReturnType<typeof useAgentPicker>;
+
+// The agent and thinking level, as two buttons that open a menu.
+function AgentButtons({ theme, picker, onOpen }: { theme: Theme; picker: Picker; onOpen(id: string, button: View | null): void }) {
+  const { query, agent, thinking } = picker;
   if (!agent) {
     return (
-      <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13 }}>
+      <Text style={{ flexShrink: 1, color: theme.colors.foregroundMuted, fontSize: 13 }}>
         {query.isError ? errorMessage(query.error) : query.isLoading || query.data?.loading ? "Loading agents…" : "No agents are ready on this host."}
       </Text>
     );
   }
   return (
-    <SettingsCard>
-      <SettingsSelect
-        label="Agent"
-        hint="Runs in a new worktree with this issue attached."
-        value={agent.value}
-        options={options}
-        onValueChange={picker.setAgent}
-      />
+    <>
+      <MenuButton theme={theme} label={agent.label} accessibilityLabel="Agent" onOpen={(button) => onOpen("agent", button)} />
       {thinking ? (
-        <SettingsSelect label="Thinking" value={thinking} options={agent.thinking} onValueChange={picker.setThinking} />
+        <MenuButton
+          theme={theme}
+          icon="Brain"
+          label={agent.thinking.find((t) => t.value === thinking)?.label ?? thinking}
+          accessibilityLabel="Thinking"
+          onOpen={(button) => onOpen("thinking", button)}
+        />
       ) : null}
-    </SettingsCard>
+    </>
   );
+}
+
+type Choices = Record<string, { options: Choice[]; selected: string; onSelect(value: string): void }>;
+const agentChoices = ({ options, agent, thinking, setAgent, setThinking }: Picker): Choices => ({
+  agent: { options, selected: agent?.value ?? "", onSelect: setAgent },
+  thinking: { options: agent?.thinking ?? [], selected: thinking ?? "", onSelect: setThinking },
+});
+
+// Drawn at the root of the card: inside a panel a menu would be clipped.
+function choiceMenu(theme: Theme, menu: ReturnType<typeof useMenu>, choices: Choices): ReactNode {
+  const open = menu.menu && choices[menu.menu.id];
+  if (!menu.menu || !open) return null;
+  return <Menu theme={theme} menu={menu.menu} options={open.options} selected={[open.selected]} onSelect={open.onSelect} onClose={menu.close} />;
 }
 
 // What you typed per issue and didn't send, so closing the card doesn't lose it.
 const unsent = new Map<string, string>();
+function useUnsent(key: string) {
+  const [text, setText] = useState(unsent.get(key) ?? "");
+  const set = (value: string) => {
+    if (value) unsent.set(key, value);
+    else unsent.delete(key);
+    setText(value);
+  };
+  return [text, set] as const;
+}
 
-// The chat field at the bottom of an issue. Sending starts the agent, and its
-// conversation takes the place of the field. A hook, because the menu has to be drawn at
-// the root of the view: inside the panel it would be clipped.
-export function useAgentComposer({
+// The field that starts a discussion: the chat with its agent takes its place.
+export function useDiscussion({
   theme,
   compact,
   card,
-  boardId,
   rootRef,
-  startOpen,
-  hidden,
+  active,
   onStarted,
 }: {
   theme: Theme;
   compact: boolean;
   card: BoardCard;
-  boardId: string | null;
   rootRef: RefObject<View | null>;
-  // Opened with a card's ▶ button: ready to type.
-  startOpen: boolean;
-  // Out of sight while the issue is being edited; what you typed stays.
-  hidden: boolean;
-  onStarted(agentId: string, goal: AgentGoal): void;
-}): { field: ReactNode; menu: ReactNode; typed: boolean; open(): void } {
+  // On screen, so it gets the images you paste.
+  active: boolean;
+  onStarted(agentId: string): void;
+}): { field: ReactNode; menu: ReactNode; typed: boolean } {
   const paseo = usePaseo();
   const toast = useToast();
   const menu = useMenu(rootRef);
   const picker = useAgentPicker(card.project.projectRootPath);
-  // A phone has little room, so there it starts as a single line.
-  const [open, setOpen] = useState(startOpen || !compact || unsent.has(card.key));
-  const [focus, setFocus] = useState(startOpen);
-  const [goal, setGoal] = useState<AgentGoal>("build");
-  // Your version of each goal's standard text, once you edit it.
-  const [edited, setEdited] = useState<Partial<Record<AgentGoal, string>>>({});
-  const standard = edited[goal] ?? agentPrompt(card, card.repo.nameWithOwner, goal);
+  const [message, setMessage] = useUnsent(card.key);
+  const images = useAttachments(active, toast.error);
+  const start = useMutation({
+    mutationFn: (config: AgentConfig) =>
+      startAgent(paseo, {
+        card,
+        project: card.project,
+        config: { ...config, systemPrompt: discussInstructions({ repo: card.repo.nameWithOwner, number: card.number }) },
+        prompt: message.trim() || "What do you think of this issue?",
+        goal: "discuss",
+        images: images.images,
+      }),
+    onSuccess: (agentId) => {
+      picker.remember();
+      setMessage("");
+      images.clear();
+      onStarted(agentId);
+    },
+    onError: (error) => toast.error(`Couldn't start the discussion: ${errorMessage(error)}`),
+  });
+  const ready = !!picker.config && !start.isPending;
+  const send = () => ready && start.mutate(picker.config!);
+
+  const field = (
+    <View style={{ padding: 12 }}>
+      <View style={{ gap: 8, padding: 8, borderRadius: 14, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface1 }}>
+        {images.images.length > 0 ? (
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, padding: 6 }}>
+            <AttachmentThumbs theme={theme} attachments={images} />
+          </View>
+        ) : null}
+        <TextInput
+          accessibilityLabel="Your message"
+          value={message}
+          onChangeText={setMessage}
+          editable={!start.isPending}
+          multiline
+          // On a phone the keyboard would cover the card.
+          autoFocus={!compact}
+          placeholder="Ask a question, or say what should change"
+          placeholderTextColor={theme.colors.foregroundMuted}
+          onKeyPress={(event) => {
+            // Enter sends, as in a chat; Shift+Enter, and Enter on a phone, starts a new line.
+            const { key, shiftKey, isComposing } = event.nativeEvent as { key: string; shiftKey?: boolean; isComposing?: boolean };
+            if (!isWeb || compact || key !== "Enter" || shiftKey || isComposing) return;
+            event.preventDefault();
+            if (message.trim()) send();
+          }}
+          style={[
+            // Grows with what you type, up to about eight lines.
+            { height: Math.min(180, Math.max(48, 12 + 21 * message.split("\n").length)), padding: 6, color: theme.colors.foreground, fontSize: 15, lineHeight: 21, textAlignVertical: "top" },
+            // The box around it already shows where you type.
+            isWeb ? ({ outlineStyle: "none" } as object) : null,
+          ]}
+        />
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+          {canAttach ? <IconButton theme={theme} icon="ImagePlus" size={16} accessibilityLabel="Add images" onPress={images.pick} /> : null}
+          <AgentButtons theme={theme} picker={picker} onOpen={menu.open} />
+          <View style={{ marginLeft: "auto" }}>
+            <Button theme={theme} label={start.isPending ? "Starting…" : "Send"} icon="ArrowUp" accessibilityLabel="Start the discussion" primary disabled={!ready} onPress={send} />
+          </View>
+        </View>
+      </View>
+    </View>
+  );
+  return { field, menu: choiceMenu(theme, menu, agentChoices(picker)), typed: message.trim() !== "" };
+}
+
+// The big green button. One press builds; the arrow beside it has the options.
+export function useBuild({
+  theme,
+  card,
+  boardId,
+  rootRef,
+  writing,
+  built,
+  onStarted,
+  onShow,
+}: {
+  theme: Theme;
+  card: BoardCard;
+  boardId: string | null;
+  rootRef: RefObject<View | null>;
+  // The issue is still being written up, so there is nothing to build from yet.
+  writing: boolean;
+  // There is a build already: the button then goes there.
+  built: boolean;
+  onStarted(agentId: string): void;
+  onShow(): void;
+}): { button: ReactNode; menu: ReactNode; typed: boolean } {
+  const paseo = usePaseo();
+  const toast = useToast();
+  const menu = useMenu(rootRef);
+  const readCard = useRpc(updateCardRpc);
+  const picker = useAgentPicker(card.project.projectRootPath);
+  const repo = card.repo.nameWithOwner;
+  const [open, setOpen] = useState(false);
+  const [extra, setExtra] = useUnsent(`build ${card.key}`);
+  // Your version of the standard text, once you edit it.
+  const [edited, setEdited] = useState<string | null>(null);
   const [showStandard, setShowStandard] = useState(false);
-  const [message, setText] = useState(unsent.get(card.key) ?? "");
-  const setMessage = (value: string) => {
-    if (value) unsent.set(card.key, value);
-    else unsent.delete(card.key);
-    setText(value);
-  };
-  const prompt = [standard.trim(), message.trim()].filter(Boolean).join("\n\n");
-  const images = useAttachments(open && !hidden, toast.error);
+  const promptFor = (latest: Card) => [(edited ?? buildPrompt(latest, repo)).trim(), extra.trim()].filter(Boolean).join("\n\n");
   const scheduled = useSchedules().get(card.key);
   const schedules = useScheduleActions((error) => toast.error(`Couldn't update the schedule: ${errorMessage(error)}`));
-  // Fixed when the view opens, so "In 1 hour" doesn't drift while you type.
-  const [presets] = useState(() => schedulePresets());
+  // Fixed when the options open, so "In 1 hour" doesn't drift while you type.
+  const [presets, setPresets] = useState(() => schedulePresets());
   const [when, setWhen] = useState(NOW);
-  // A conversation needs you there, so only building can be scheduled.
-  const later = goal === "build" ? presets.find((p) => p.at === when) : undefined;
+  const later = presets.find((p) => p.at === when);
 
   const start = useMutation({
-    mutationFn: (config: AgentConfig) => startAgent(paseo, { card, project: card.project, config, prompt, goal, images: images.images }),
+    mutationFn: async (config: AgentConfig) => {
+      // The discussion may have changed the issue a moment ago, and the builder only
+      // knows what it is given. Without a change, this answers with the card as it is.
+      const latest = await readCard({ repo, boardId, number: card.number });
+      return startAgent(paseo, { card: latest, project: card.project, config, prompt: promptFor(latest), goal: "build" });
+    },
     onSuccess: (agentId) => {
       picker.remember();
       if (scheduled) schedules.cancel.mutate(scheduled);
-      setMessage("");
-      onStarted(agentId, goal);
+      setExtra("");
+      setOpen(false);
+      onStarted(agentId);
     },
-    onError: (error) => toast.error(`Couldn't start the agent: ${errorMessage(error)}`),
+    onError: (error) => toast.error(`Couldn't start the build: ${errorMessage(error)}`),
   });
   const schedule = (config: AgentConfig, at: string) => {
     const { projectId, projectRootPath } = card.project;
-    const { key: _key, repo, project: _project, ...data } = card;
+    const { key: _key, repo: _repo, project: _project, ...data } = card;
     schedules.create.mutate(
-      { repo: repo.nameWithOwner, card: data, runAt: at, project: { projectId, projectRootPath }, config: { ...config }, prompt, boardId },
+      { repo, card: data, runAt: at, project: { projectId, projectRootPath }, config: { ...config }, prompt: promptFor(card), boardId },
       {
         onSuccess: () => {
           picker.remember();
           toast.show(`${cardRef(card)} starts at ${runAtLabel(at)}.`);
-          setMessage("");
+          setExtra("");
           setWhen(NOW);
-          images.clear();
+          setOpen(false);
         },
       },
     );
   };
-  const { agent, config, thinking } = picker;
   const pending = start.isPending || schedules.create.isPending;
-  const ready = !!config && !!prompt && !pending;
-  const send = () => {
+  const ready = !!picker.config && !pending && !writing;
+  const run = () => {
     if (!ready) return;
-    if (later) schedule(config, later.at);
-    else start.mutate(config);
+    if (open && later) schedule(picker.config!, later.at);
+    else start.mutate(picker.config!);
   };
+  // With the options open, the button always starts what they say.
+  const show = built && !open && !pending;
+  const label = show ? "Go to build" : pending ? "Starting…" : open && later ? "Schedule build" : built ? "Start another build" : "Start build";
+  const off = !show && !ready;
 
-  const menus: Record<string, { options: Choice[]; selected: string; onSelect(value: string): void }> = {
-    agent: { options: picker.options, selected: agent?.value ?? "", onSelect: picker.setAgent },
-    thinking: { options: agent?.thinking ?? [], selected: thinking ?? "", onSelect: picker.setThinking },
-    when: { options: [{ value: NOW, label: "Now" }, ...presets.map((p) => ({ value: p.at, label: p.label }))], selected: when, onSelect: setWhen },
-  };
-  const choices = menu.menu ? menus[menu.menu.id] : undefined;
-  const box = { borderRadius: 14, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface1 };
-
-  const field = (
-    <View style={{ display: hidden ? "none" : "flex", gap: 8, padding: 12, borderTopWidth: 1, borderTopColor: theme.colors.border }}>
+  const button = (
+    <View style={{ gap: 10 }}>
+      <View style={{ flexDirection: "row", gap: 1, borderRadius: 10, overflow: "hidden", opacity: off ? 0.5 : 1 }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          accessibilityState={{ disabled: off }}
+          disabled={off}
+          onPress={show ? onShow : run}
+          style={({ pressed }) => ({ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 13, backgroundColor: GREEN, opacity: pressed ? 0.8 : 1 })}
+        >
+          <Icon name={show ? "ArrowRight" : open && later ? "Clock" : "Hammer"} size={16} color="#ffffff" />
+          <Text style={{ color: "#ffffff", fontSize: 15, fontWeight: "600" }}>{label}</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={open ? "Hide the build options" : "Build options"}
+          accessibilityState={{ expanded: open }}
+          disabled={pending}
+          onPress={() => {
+            setPresets(schedulePresets());
+            setWhen(NOW);
+            setOpen(!open);
+          }}
+          style={({ pressed }) => ({ width: 42, alignItems: "center", justifyContent: "center", backgroundColor: GREEN, opacity: pressed ? 0.8 : 1 })}
+        >
+          <Icon name={open ? "ChevronUp" : "ChevronDown"} size={16} color="#ffffff" />
+        </Pressable>
+      </View>
       {scheduled ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <ScheduleBadge theme={theme} schedule={scheduled} long />
-          <View style={{ flex: 1 }} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <ScheduleBadge theme={theme} schedule={scheduled} long />
+          </View>
           <Button
             theme={theme}
             label={scheduled.error ? "Dismiss" : "Cancel"}
@@ -269,24 +386,24 @@ export function useAgentComposer({
           />
         </View>
       ) : null}
-      {!open ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Start agent"
-          onPress={() => {
-            setFocus(true);
-            setOpen(true);
-          }}
-          style={{ ...box, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 12 }}
-        >
-          <Icon name="Play" size={14} color={theme.colors.accent} />
-          <Text style={{ color: theme.colors.foregroundMuted, fontSize: 14 }}>Start an agent on this issue</Text>
-        </Pressable>
-      ) : (
-        <View style={{ ...box, gap: 8, padding: 8 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <GoalToggle theme={theme} goal={goal} onChange={setGoal} />
-            <View style={{ flex: 1 }} />
+      {open || !picker.agent ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+          <AgentButtons theme={theme} picker={picker} onOpen={menu.open} />
+          {open ? <MenuButton theme={theme} icon="Clock" label={later?.label ?? "Now"} accessibilityLabel="When" active={!!later} onOpen={(button) => menu.open("when", button)} /> : null}
+        </View>
+      ) : null}
+      {open ? (
+        <>
+          <TextInput
+            accessibilityLabel="Extra instructions for the build"
+            value={extra}
+            onChangeText={setExtra}
+            multiline
+            placeholder="Anything to add? (optional)"
+            placeholderTextColor={theme.colors.foregroundMuted}
+            style={{ ...inputStyle(theme, true), minHeight: 70, height: 70, fontSize: 13, lineHeight: 19 }}
+          />
+          <View style={{ flexDirection: "row" }}>
             <IconButton
               theme={theme}
               icon={showStandard ? "ChevronDown" : "ChevronRight"}
@@ -294,127 +411,23 @@ export function useAgentComposer({
               accessibilityLabel={showStandard ? "Hide the standard text" : "Show the standard text"}
               onPress={() => setShowStandard(!showStandard)}
             />
-            {compact ? <IconButton theme={theme} icon="Minus" size={16} accessibilityLabel="Make the agent field small" onPress={() => setOpen(false)} /> : null}
           </View>
           {showStandard ? (
             <TextInput
               accessibilityLabel="Standard text"
-              value={standard}
-              onChangeText={(text) => setEdited((current) => ({ ...current, [goal]: text }))}
+              value={edited ?? buildPrompt(card, repo)}
+              onChangeText={setEdited}
               multiline
               style={{ ...inputStyle(theme, true), height: 150, fontSize: 13, lineHeight: 19 }}
             />
           ) : null}
-          {images.images.length > 0 ? (
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, padding: 6 }}>
-              <AttachmentThumbs theme={theme} attachments={images} />
-            </View>
-          ) : null}
-          <TextInput
-            accessibilityLabel="Your message"
-            value={message}
-            onChangeText={setMessage}
-            multiline
-            autoFocus={focus}
-            placeholder={goal === "discuss" ? "What do you want to talk about? (optional)" : "Anything to add for the agent? (optional)"}
-            placeholderTextColor={theme.colors.foregroundMuted}
-            onKeyPress={(event) => {
-              // Enter sends, as in a chat; Shift+Enter, and Enter on a phone, starts a new line.
-              const { key, shiftKey, isComposing } = event.nativeEvent as { key: string; shiftKey?: boolean; isComposing?: boolean };
-              if (!isWeb || compact || key !== "Enter" || shiftKey || isComposing) return;
-              event.preventDefault();
-              if (message.trim()) send();
-            }}
-            style={[
-              // Grows with what you type, up to about eight lines.
-              { height: Math.min(180, Math.max(48, 12 + 21 * message.split("\n").length)), padding: 6, color: theme.colors.foreground, fontSize: 15, lineHeight: 21, textAlignVertical: "top" },
-              // The box around it already shows where you type.
-              isWeb ? ({ outlineStyle: "none" } as object) : null,
-            ]}
-          />
-          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-            {canAttach ? (
-              <IconButton theme={theme} icon="ImagePlus" size={16} accessibilityLabel="Add images" onPress={images.pick} />
-            ) : null}
-            {agent ? (
-              <>
-                <MenuButton theme={theme} label={agent.label} accessibilityLabel="Agent" onOpen={(button) => menu.open("agent", button)} />
-                {thinking ? (
-                  <MenuButton
-                    theme={theme}
-                    icon="Brain"
-                    label={agent.thinking.find((t) => t.value === thinking)?.label ?? thinking}
-                    accessibilityLabel="Thinking"
-                    onOpen={(button) => menu.open("thinking", button)}
-                  />
-                ) : null}
-              </>
-            ) : (
-              <AgentPicker theme={theme} picker={picker} />
-            )}
-            {goal === "build" ? (
-              <MenuButton theme={theme} icon="Clock" label={later?.label ?? "Now"} accessibilityLabel="When" active={!!later} onOpen={(button) => menu.open("when", button)} />
-            ) : null}
-            <View style={{ marginLeft: "auto" }}>
-              <Button
-                theme={theme}
-                label={pending ? "Sending…" : later ? "Schedule" : goal === "discuss" ? "Discuss" : "Start agent"}
-                icon={later ? "Clock" : "ArrowUp"}
-                accessibilityLabel={later ? "Schedule the agent" : "Send and start the agent"}
-                primary
-                disabled={!ready}
-                onPress={send}
-              />
-            </View>
-          </View>
-          {later && images.images.length > 0 ? (
-            <Text style={{ paddingHorizontal: 6, color: theme.colors.foregroundMuted, fontSize: 12 }}>Images aren't kept for scheduled starts.</Text>
-          ) : null}
-        </View>
-      )}
+        </>
+      ) : null}
     </View>
   );
-  return {
-    field,
-    menu: menu.menu && choices ? (
-      <Menu theme={theme} menu={menu.menu} options={choices.options} selected={[choices.selected]} onSelect={choices.onSelect} onClose={menu.close} />
-    ) : null,
-    typed: message.trim() !== "",
-    open: () => {
-      setOpen(true);
-      setFocus(true);
-    },
+  const choices: Choices = {
+    ...agentChoices(picker),
+    when: { options: [{ value: NOW, label: "Now" }, ...presets.map((p) => ({ value: p.at, label: p.label }))], selected: when, onSelect: setWhen },
   };
-}
-
-function GoalToggle({ theme, goal, onChange }: { theme: Theme; goal: AgentGoal; onChange(goal: AgentGoal): void }) {
-  return (
-    <View style={{ flexDirection: "row", gap: 2, padding: 2, borderRadius: 8, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface1 }}>
-      {GOALS.map(({ id, label, icon }) => {
-        const selected = id === goal;
-        const color = selected ? theme.colors.foreground : theme.colors.foregroundMuted;
-        return (
-          <Pressable
-            key={id}
-            accessibilityRole="button"
-            accessibilityLabel={label}
-            accessibilityState={{ selected }}
-            onPress={() => onChange(id)}
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 6,
-              paddingHorizontal: 12,
-              paddingVertical: 6,
-              borderRadius: 6,
-              backgroundColor: selected ? theme.colors.surface2 : "transparent",
-            }}
-          >
-            <Icon name={icon} size={14} color={color} />
-            <Text style={{ color, fontSize: 13, fontWeight: "500" }}>{label}</Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
+  return { button, menu: choiceMenu(theme, menu, choices), typed: extra.trim() !== "" };
 }

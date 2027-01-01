@@ -1,5 +1,18 @@
 # Decisions
 
+## 2027-01-01: you discuss by default, and building is one green button
+
+Choosing between Build and Discuss came before you knew which one you needed, and how to get from one to the other wasn't clear.
+
+- Details, Discussion and Build are tabs. The fields and the build button stay in view beside them.
+- The agent saves what you decide in the issue without being asked. The builder only sees the issue, so an agreement that
+  stays in the chat would be lost. Its own ideas only go in once you agree.
+- The issue is read again when a build starts, as the discussion may have changed it a moment before.
+- A new issue is written up by its discussion instead of by a hidden agent that answered with JSON. That agent then
+  already knows the code when you answer its questions. It replaces part of the decision on new issues below.
+- The window you type a new issue in becomes its card. Typing several ideas in a row in one window is gone for that.
+- What the agent is told goes in its system prompt, so the chat starts with your own words.
+
 ## 2027-01-01: the chat about an issue is in its card, and a discussion can only change the issue
 
 Talking about an issue meant leaving it, and what you agreed on had to be copied back by hand.

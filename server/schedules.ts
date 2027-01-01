@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { cancelScheduleRpc, createScheduleRpc, listSchedulesRpc, Schedule } from "../shared/board";
 import { type AgentConfig, startAgent } from "../shared/start-agent";
-import { moveCard } from "./board";
+import { moveCard, readCard } from "./board";
 
 type PaseoApi = PluginHandlerContext["paseo"];
 type Stored = Schedule & Omit<RpcInput<typeof createScheduleRpc>, "repo" | "runAt">;
@@ -79,7 +79,9 @@ export async function runDueSchedules() {
       });
       if (!due) return;
       try {
-        await startAgent(paseo, { ...due, config: due.config as AgentConfig });
+        // The issue may have been worked out further since you scheduled this.
+        const card = await readCard(due.repo, due.number, due.boardId ?? null).catch(() => due.card);
+        await startAgent(paseo, { ...due, card, goal: "build", config: due.config as AgentConfig });
         await moveCard({ repo: due.repo, number: due.number, column: "in-progress", boardId: due.boardId ?? null }).catch(() => {});
       } catch (error) {
         const failed = { ...due, error: error instanceof Error ? error.message : String(error) };

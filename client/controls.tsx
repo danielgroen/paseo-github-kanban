@@ -1,7 +1,7 @@
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { type ReactNode, useMemo, useRef } from "react";
+import { type ReactNode, useEffect, useMemo, useRef } from "react";
 import { Icon } from "@getpaseo/plugin/client/react-native";
-import { Pressable, Text, View } from "react-native";
+import { Animated, Pressable, Text, View } from "react-native";
 import type { Card, ColumnId, DraftStatus, Schedule } from "../shared/board";
 import { taskProgress } from "../shared/tasks";
 import { isWeb } from "./web";
@@ -241,6 +241,18 @@ export function ScheduleBadge({ theme, schedule, long }: { theme: Theme; schedul
 }
 
 // A new issue an agent is still writing up, or why that failed.
+// A pulsing bar where text is on its way.
+export function Skeleton({ theme, width, height }: { theme: Theme; width: `${number}%` | number; height: number }) {
+  const opacity = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    const step = (toValue: number) => Animated.timing(opacity, { toValue, duration: 750, useNativeDriver: !isWeb });
+    const pulse = Animated.loop(Animated.sequence([step(0.4), step(1)]));
+    pulse.start();
+    return () => pulse.stop();
+  }, []);
+  return <Animated.View style={{ width, height, borderRadius: 6, backgroundColor: theme.colors.surface2, opacity }} />;
+}
+
 export function DraftBadge({ theme, draft, long }: { theme: Theme; draft: DraftStatus; long?: boolean }) {
   const color = draft.error ? theme.colors.statusDanger : theme.colors.accent;
   return (

@@ -11,7 +11,6 @@ import type {
   updateCardRpc,
 } from "../shared/board";
 import { ARCHIVED_LABEL, type ColumnId, columnFor, KANBAN_LABELS, labelChanges, statusForColumn } from "../shared/columns";
-import type { Draft } from "../shared/draft";
 import { editFlags } from "../shared/edit";
 import { openBoards, type RawProject } from "../shared/projects";
 import { setTask } from "../shared/tasks";
@@ -230,12 +229,7 @@ async function readIssue(repo: string, number: number, boardId: string | null) {
   return { issue: repository.issue, fields: repository };
 }
 
-export async function readIssueText(repo: string, number: number): Promise<{ title: string; body: string }> {
-  const { issue } = await readIssue(repo, number, null);
-  return { title: issue.title, body: issue.body };
-}
-
-async function readCard(repo: string, number: number, boardId: string | null): Promise<Card> {
+export async function readCard(repo: string, number: number, boardId: string | null): Promise<Card> {
   const { issue, fields } = await readIssue(repo, number, boardId);
   return toCard(issue, fields, boardId);
 }
@@ -325,22 +319,6 @@ export async function createCard(
     await Promise.allSettled([priority ? setPriority(issue, fields, priority) : null, boardId ? addToTodo(boardId) : null]);
   }
   return readCard(repo, number, boardId);
-}
-
-// Puts the agent's text on a new issue. What you chose, or changed in the meantime, stays yours.
-export async function saveDraft(
-  { repo, number, from, draft }: { repo: string; number: number; from: { title: string; body: string }; draft: Draft },
-): Promise<void> {
-  const { issue, fields } = await readIssue(repo, number, null);
-  const labelled = issue.labels.nodes.some((label) => !KANBAN_LABELS.includes(label.name));
-  const edits = (labelled ? [] : draft.labels).map((label) => `--add-label=${label}`);
-  const untouched = issue.title === from.title && issue.body.replaceAll("\r\n", "\n").trim() === from.body.trim();
-  if (untouched) edits.push(`--title=${draft.title}`, `--body=${draft.body}`);
-  if (draft.type && !issue.issueType) edits.push(`--type=${draft.type}`);
-  if (edits.length > 0) await gh(["issue", "edit", String(number), "--repo", repo, ...edits]);
-  if (draft.priority && !issue.issueFieldValues.nodes.some((value) => isPriority(value.field?.name))) {
-    await setPriority(issue, fields, draft.priority);
-  }
 }
 
 export async function updateCard(

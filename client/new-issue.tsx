@@ -1,10 +1,10 @@
 import { useRpc } from "@getpaseo/plugin/client";
 import { Icon, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/react-native";
-import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { KeyboardAvoidingView, Pressable, Text, View } from "react-native";
-import { type Card, createCardRpc, type DraftStatus } from "../shared/board";
-import { Button, dashed, DraftBadge, errorMessage, GREEN, IconButton, inputStyle, PriorityTag, type Theme, TypeTag } from "./controls";
+import { type Card, createCardRpc } from "../shared/board";
+import { Button, dashed, errorMessage, GREEN, IconButton, inputStyle, PriorityTag, type Theme, TypeTag } from "./controls";
+import { PendingCard } from "./card-detail";
 import { useEscape } from "./escape";
 import { MenuButton } from "./filter-bar";
 import { AttachmentThumbs, canAttach, useAttachments } from "./images";
@@ -12,15 +12,13 @@ import { Menu, type MenuOption, useMenu } from "./menu";
 import type { PaseoProject } from "./paseo-types";
 import { RepoIcon } from "./repo-icon";
 import { useAgentPicker } from "./start-agent";
-import { type BoardCard, boardCard, type BoardRepo, cardRef } from "./use-boards";
+import { boardCard, type BoardRepo, cardRef, useAddDraft } from "./use-boards";
 import { isWeb } from "./web";
 
 const FILL = { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 } as const;
 
-type Sent = { id: number; text: string; repo: string; card?: BoardCard; error?: string };
-
-// A chat for new issues: type, send, done. Each message becomes an issue right
-// away and an agent writes it up after that, so there are no fields to fill in.
+// A chat for new issues: type and send. Your message becomes an issue right away and
+// this window turns into its card, where an agent writes it up and talks it through.
 // You pick the project first, each time it opens: a wrong guess would go unnoticed.
 // Stays mounted while closed, so what you typed is still there when you return.
 export function NewIssue({
@@ -29,7 +27,6 @@ export function NewIssue({
   open,
   targets,
   boardId,
-  drafts,
   onClose: close,
   onCreated,
   onOpen,
@@ -40,24 +37,24 @@ export function NewIssue({
   // Repos the issue can go to.
   targets: BoardRepo[];
   boardId: string | null;
-  drafts: Map<string, DraftStatus>;
   onClose(): void;
-  onCreated(project: PaseoProject, card: Card): void;
-  onOpen(key: string): void;
+  onCreated(project: PaseoProject, card: Card): Promise<unknown>;
+  // `discuss` when an agent is on it.
+  onOpen(key: string, discuss: boolean): void;
 }) {
   const toast = useToast();
-  const queryClient = useQueryClient();
+  const addDraft = useAddDraft();
   const createCard = useRpc(createCardRpc);
   const rootRef = useRef<View>(null);
-  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const nextId = useRef(0);
   const menu = useMenu(rootRef);
   const [text, setText] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
   const [pickedLabels, setLabels] = useState<string[]>([]);
   const [pickedType, setType] = useState<string | null>(null);
   const [pickedPriority, setPriority] = useState<string | null>(null);
-  const [sent, setSent] = useState<Sent[]>([]);
+  // The message on its way to GitHub, while you wait for it. Closing the window stops the waiting only.
+  const [sending, setSending] = useState<string | null>(null);
+  const waitingFor = useRef<object | null>(null);
   const attachments = useAttachments(open, toast.error, { text: true, drop: true });
   const chosen = targets.find((t) => t.project.projectId === picked);
   // Hooks need a project before there is a choice; nothing can be sent until then.
@@ -75,15 +72,17 @@ export function NewIssue({
   const agentName = picker.config?.provider.startsWith("claude") ? "Claude" : "the agent";
   const onClose = () => {
     setPicked(null);
+    setSending(null);
+    waitingFor.current = null;
     close();
   };
   useEscape(onClose, open);
 
-  const patch = (id: number, change: Partial<Sent>) => setSent((list) => list.map((item) => (item.id === id ? { ...item, ...change } : item)));
   const send = async () => {
     if (!ready) return;
-    const id = nextId.current++;
-    setSent((list) => [...list, { id, text: text.trim(), repo: repo.nameWithOwner }]);
+    const mine = {};
+    waitingFor.current = mine;
+    setSending(text.trim());
     const input = {
       repo: repo.nameWithOwner,
       boardId,
@@ -97,7 +96,7 @@ export function NewIssue({
       project: { projectId: project.projectId, projectRootPath: project.projectRootPath },
       config: picker.config ? { ...picker.config } : null,
     };
-    // The next idea can be typed while this one is being saved.
+    // Should you close it, the window is ready for the next idea.
     setText("");
     setLabels([]);
     setType(null);
@@ -105,12 +104,15 @@ export function NewIssue({
     attachments.clear();
     try {
       const card = boardCard(await createCard(input), repo, project);
-      patch(id, { card });
-      onCreated(project, card);
-      void queryClient.invalidateQueries({ queryKey: ["drafts"] });
+      if (input.config) addDraft(card);
+      await onCreated(project, card);
+      if (waitingFor.current === mine) {
+        onClose();
+        onOpen(card.key, !!input.config);
+      } else toast.show(`Created ${cardRef(card)}.`);
       if (!card.onBoard) toast.error(`Created ${cardRef(card)}, but couldn't add it to this GitHub project.`);
     } catch (error) {
-      patch(id, { error: errorMessage(error) });
+      if (waitingFor.current === mine) setSending(null);
       toast.error(`Couldn't create the issue: ${errorMessage(error)}`);
       // Back in the field, unless you're already typing the next one.
       setText((current) => current || input.text);
@@ -122,6 +124,7 @@ export function NewIssue({
   };
 
   if (!open) return null;
+  if (sending !== null) return <PendingCard theme={theme} compact={compact} project={project} name={repo.nameWithOwner.split("/")[1]} text={sending} onClose={onClose} />;
 
   const muted = { color: theme.colors.foregroundMuted, fontSize: 13, lineHeight: 19 };
   const projects = [...targets].sort((a, b) => a.project.projectDisplayName.localeCompare(b.project.projectDisplayName));
@@ -192,24 +195,18 @@ export function NewIssue({
         ) : (
           <KeyboardAvoidingView enabled={!isWeb} behavior="padding" style={{ flex: 1, minHeight: 0 }}>
             <ScrollView
-              ref={scrollRef}
-              onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: false })}
               style={{ flex: 1 }}
               contentContainerStyle={{ flexGrow: 1, gap: 16, padding: 16 }}
               keyboardShouldPersistTaps="handled"
             >
-              {sent.length === 0 ? (
-                <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 6, padding: 16 }}>
-                  <Text style={{ color: theme.colors.foreground, fontSize: 16, fontWeight: "600" }}>What's on your mind?</Text>
-                  <Text style={{ ...muted, maxWidth: 400, textAlign: "center" }}>
-                    {picker.config || waiting
-                      ? `Your message is saved as an issue right away. Then ${agentName} reads the code and writes the title and description.`
-                      : "No agent is ready on this host, so the issue is saved as you type it."}
-                  </Text>
-                </View>
-              ) : (
-                sent.map((item) => <Message key={item.id} theme={theme} item={item} draft={item.card && drafts.get(item.card.key)} onOpen={onOpen} />)
-              )}
+              <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 6, padding: 16 }}>
+                <Text style={{ color: theme.colors.foreground, fontSize: 16, fontWeight: "600" }}>What's on your mind?</Text>
+                <Text style={{ ...muted, maxWidth: 400, textAlign: "center" }}>
+                  {picker.config || waiting
+                    ? `Your message is saved as an issue right away. Then ${agentName} reads the code, writes the title and description, and asks what it needs to know.`
+                    : "No agent is ready on this host, so the issue is saved as you type it."}
+                </Text>
+              </View>
             </ScrollView>
             <View style={{ padding: 12, borderTopWidth: 1, borderTopColor: theme.colors.border }}>
               <View style={{ gap: 8, padding: 8, borderRadius: 14, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface1 }}>
@@ -348,31 +345,6 @@ function ProjectTiles({ theme, compact, targets, onPick }: { theme: Theme; compa
           ))}
         </View>
       </ScrollView>
-    </View>
-  );
-}
-
-function Message({ theme, item, draft, onOpen }: { theme: Theme; item: Sent; draft?: DraftStatus; onOpen(key: string): void }) {
-  const { card, error } = item;
-  return (
-    <View style={{ gap: 8 }}>
-      <View style={{ alignSelf: "flex-end", maxWidth: "85%", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14, backgroundColor: theme.colors.surface2 }}>
-        <Text style={{ color: theme.colors.foreground, fontSize: 14, lineHeight: 20 }} selectable>
-          {item.text}
-        </Text>
-      </View>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
-        <Icon
-          name={error ? "TriangleAlert" : card ? "CircleCheck" : "Clock"}
-          size={14}
-          color={error ? theme.colors.statusDanger : card ? theme.colors.statusSuccess : theme.colors.foregroundMuted}
-        />
-        <Text style={{ flexShrink: 1, color: theme.colors.foregroundMuted, fontSize: 13 }}>
-          {error ? `Not created: ${error}` : card ? `Created ${cardRef(card)}` : `Saving to ${item.repo}…`}
-        </Text>
-        {draft ? <DraftBadge theme={theme} draft={draft} long /> : null}
-        {card ? <Button theme={theme} label="Open" accessibilityLabel={`Open ${cardRef(card)}`} onPress={() => onOpen(card.key)} /> : null}
-      </View>
     </View>
   );
 }

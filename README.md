@@ -2,7 +2,7 @@
 
 A kanban board for [Paseo](https://paseo.sh) that stores everything in GitHub issues. Every git project's issues are on one board, and each card is tagged with its repo. It has no database, no extra service and no token to set up.
 
-Each card is an issue. Pick a card, choose an agent, and Paseo starts it in a new worktree with the issue attached.
+Each card is an issue. Talk it through with an agent in the card, then press **Start build**: Paseo starts an agent in a new worktree with the issue attached.
 
 ## Install
 
@@ -46,10 +46,11 @@ The board refreshes every 5 minutes, when you come back to it and when you press
 
 **New issue**, or the **Create new issue** tile below the To do cards, opens a chat window. Pick the project, type your idea and press Enter:
 
-1. Your message becomes an issue right away, with its first line as the title, so nothing gets lost. You can type the next one immediately.
-2. The agent you last started reads the project's code and fills in the title, description, type, priority and labels. The card says **Being written up…** until it's done. Questions it has go at the end of the description.
+1. Your message becomes an issue right away, with its first line as the title, so nothing gets lost. The window turns into the issue's card, in its discussion.
+2. The agent you last started reads the project's code and fills in the title, description, type, priority and labels. Until then the card says **Being written up…**.
+3. It asks what it needs to know in the discussion. Answer there, or press **Start build**.
 
-The agent runs hidden in the project's own checkout, without a worktree. It is told to only read, and Claude, Codex and OpenCode are also started in a mode that asks before writing or can't write. The plugin saves its answer, and only uses types, priorities and labels the repo has. If you edit the title or description in the meantime, your text stays. If the agent fails, or Paseo restarts halfway, the issue stays as you typed it.
+You can close the card at any time; the agent carries on. It works like any other discussion, described below, so it can only read files and change this one issue. What you chose yourself stays. If the agent fails, the issue stays as you typed it. If the issue can't be created, your text is back in the window.
 
 No project is selected for you, and the window asks again each time you open it. Type to search the projects; Enter picks the first one. Projects that share a GitHub repo appear once. Under the field you can switch to another project, and add a type, priority or labels. What you leave out, the agent decides.
 
@@ -65,7 +66,7 @@ Cards show their project's icon from Paseo (a coloured letter for a project with
 
 ## Card view
 
-Click a card to open it. The description is shown as Markdown, and task-list items can be ticked. The column, type, priority and labels are next to it, where you can change them, along with the GitHub project, assignees and dates. If someone changed a task on GitHub in the meantime, the plugin asks you to refresh instead of overwriting it.
+Click a card to open it. It has the tabs **Details**, **Discussion** and, once something is being built, **Build**. The description is shown as Markdown, and task-list items can be ticked. The column, type, priority and labels are next to it, where you can change them, along with the GitHub project, assignees and dates. If someone changed a task on GitHub in the meantime, the plugin asks you to refresh instead of overwriting it.
 
 The pencil at the top edits the title and description. Next to it you can copy the issue's GitHub link or open it.
 
@@ -77,30 +78,36 @@ Escape closes the card, or the menu in front of it, and leaves a working agent a
 
 The toggle at the end of the filter row switches between the board and a **list view**. Priority and type are icons in both, with the type icons styled after Jira: a blue tick box for a task, a green bookmark for a feature and a red bug. Low priority is a blue arrow, as in Jira. The filters use the same icons. The list shows every card on one page, grouped by column, with its repo, labels, assignee and last update. Paseo remembers which view you chose.
 
-## Starting an agent
+## Discussing an issue
 
 To see the board first when you open Paseo, switch on **Open Kanban when Paseo starts** in the plugin's settings.
 
-Open a card: the field at the bottom starts an agent on it, and the conversation then takes its place. On a narrow screen the issue and the chat each get a tab. You can answer there, switch between the chats about the issue, start another with **+**, or open the chat in Paseo itself. The plugin recognises chats it started, and chats on the branch of a pull request that closes the issue. The ▶ button on a card or list row opens the card with that field ready to type in. Your own message is optional, because a standard text goes along with it; **Standard text** shows it and lets you edit it. Pick an agent under the field and press **Start agent**. The plugin:
+Open the **Discussion** tab, or press the speech bubble on a card or list row, and type. The agent starts with your first message, not before. It reads the issue and the code, and saves what you decide in the issue's title or description by itself. That matters, because the agent that builds only sees the issue, not the discussion. The card stays where it is.
+
+Start another discussion with **+**, switch between them above the chat, or open one in Paseo itself.
+
+A discussion runs in the project's own checkout, without a worktree, and can't change files: everything except reading files and updating this one issue is refused. If the issue changed since the agent last read it, its update is refused too and it has to read the issue again, so your own edits stay. Changing the issue needs an agent that accepts tools from Paseo plugins.
+
+## Building an issue
+
+Press **Start build**, the green button next to the issue (at the bottom on a narrow screen). The plugin:
 
 1. Creates a workspace on a new worktree branched from the project.
-2. Starts the agent there with the issue attached.
-3. Moves the card to **In progress**.
+2. Starts the agent there with the latest version of the issue attached.
+3. Moves the card to **In progress** and opens the **Build** tab with the agent's chat.
 
-Switch from **Build** to **Discuss** to talk the issue through first. The agent reads the issue and the code, and says what it thinks. Ask for a change, such as "make this smaller", and it updates the issue's title or description. The card stays where it is.
+It uses the agent you started last. The arrow beside the button has the options: the agent, its thinking level, the time, something to add, and the **Standard text** that goes along. Once there is a build, the button goes to it, and the options let you start another. The tab also shows chats on the branch of a pull request that closes the issue.
 
-A discussion runs in the project's own checkout, without a worktree, and can't change files: everything except reading files and updating this one issue is refused. If the issue changed since the agent last read it, its update is refused too and it has to read the issue again, so your own edits stay. To build, start a new chat from the card. Changing the issue needs an agent that accepts tools from Paseo plugins.
-
-In Build, the first message tells the agent to open a pull request that includes `Closes #N`. The card then moves on its own:
+The first message tells the agent to open a pull request that includes `Closes #N`. The card then moves on its own:
 
 - When the pull request opens, the card moves to **In review**, because GitHub links the pull request to the issue.
 - When the pull request merges, GitHub closes the issue and the card moves to **Done**.
 
 ## Scheduling an agent
 
-To start an agent later, for example overnight, choose a time instead of **Now** under the field, then press **Schedule**. The choices are in 1 or 3 hours, or the next 11 pm, 2 am or 9 am. The card shows a clock with the start time.
+To start an agent later, for example overnight, open the options beside **Start build**, choose a time instead of **Now** and press **Schedule build**. The choices are in 1 or 3 hours, or the next 11 pm, 2 am or 9 am. The card shows a clock with the start time.
 
-The Paseo daemon starts the agent at that time, even if the app is closed, using the agent, thinking level and first message you chose. Then it moves the card to **In progress**. Images aren't kept for scheduled starts.
+The Paseo daemon starts the agent at that time, even if the app is closed, using the agent, thinking level and first message you chose, and the issue as it is by then. Then it moves the card to **In progress**.
 
 Open the card to reschedule or cancel. Starting the agent by hand also cancels the schedule. If a scheduled start fails, the card shows why until you dismiss it.
 

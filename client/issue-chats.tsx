@@ -4,18 +4,22 @@ import { AgentChat } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { GOAL_KEY, ISSUE_KEY, isIssueWorkspace } from "../shared/chats";
+import { type AgentGoal, GOAL_KEY, ISSUE_KEY, isIssueWorkspace } from "../shared/chats";
 import { timeAgo } from "../shared/time";
-import { Button, IconButton, type Theme } from "./controls";
+import { Button, IconButton, Skeleton, type Theme } from "./controls";
 import type { BoardCard } from "./use-boards";
 
-// Chats in Paseo that are already about this issue, the latest first.
-export function useIssueChats(card: BoardCard, branches: readonly string[]): readonly AgentRef[] {
+// Chats in Paseo that are already about this issue, the latest first. Anything that
+// isn't a discussion counts as building: also a chat you started on its branch yourself.
+export function useIssueChats(card: BoardCard, goal: AgentGoal, branches: readonly string[]): readonly AgentRef[] {
   const issue = { number: card.number, projectId: card.project.projectId, branches };
   const workspaces = useWorkspaces({ where: (workspace) => !workspace.archivingAt && isIssueWorkspace(workspace, issue) });
   return useAgents({
     where: (agent) =>
-      !agent.background && !agent.parentAgentId && (agent.metadata[ISSUE_KEY] === card.url || workspaces.some((workspace) => workspace.key === agent.workspace.key)),
+      !agent.background &&
+      !agent.parentAgentId &&
+      (agent.metadata[GOAL_KEY] === "discuss") === (goal === "discuss") &&
+      (agent.metadata[ISSUE_KEY] === card.url || workspaces.some((workspace) => workspace.key === agent.workspace.key)),
     orderBy: ["lastActivityAt", "desc"],
   });
 }
@@ -49,7 +53,7 @@ export function IssueChat({
   chats: readonly AgentRef[];
   onPick(agentId: string): void;
   onOpen(agentId: string): void;
-  // Missing on a closed issue.
+  // Missing where a new one isn't started from here.
   onNew?(): void;
 }) {
   return (
@@ -60,7 +64,7 @@ export function IssueChat({
             <ChatTab key={chat.key} theme={theme} card={card} chat={chat} selected={chat.id === agentId} onPress={() => onPick(chat.id)} />
           ))}
         </ScrollView>
-        {onNew ? <IconButton theme={theme} icon="Plus" size={16} accessibilityLabel="Start a new chat" onPress={onNew} /> : null}
+        {onNew ? <IconButton theme={theme} icon="Plus" size={16} accessibilityLabel="Start a new discussion" onPress={onNew} /> : null}
         <IconButton theme={theme} icon="Maximize2" size={14} accessibilityLabel="Go to chat" onPress={() => onOpen(agentId)} />
       </View>
       {AgentChat ? (
@@ -77,12 +81,34 @@ export function IssueChat({
   );
 }
 
+// Stands in for the chat while its agent starts: your message, and an answer on its way.
+export function StartingChat({ theme, text }: { theme: Theme; text: string }) {
+  return (
+    <ScrollView accessibilityLabel="The agent is starting" style={{ flex: 1 }} contentContainerStyle={{ gap: 20, padding: 20 }}>
+      <View style={{ alignSelf: "flex-end", maxWidth: "85%", paddingHorizontal: 14, paddingVertical: 10, borderRadius: 14, backgroundColor: theme.colors.surface2 }}>
+        <Text style={{ color: theme.colors.foreground, fontSize: 15, lineHeight: 21 }}>{text}</Text>
+      </View>
+      <SkeletonLines theme={theme} widths={["72%", "88%", "46%"]} />
+    </ScrollView>
+  );
+}
+
+export function SkeletonLines({ theme, widths }: { theme: Theme; widths: `${number}%`[] }) {
+  return (
+    <View style={{ gap: 12 }}>
+      {widths.map((width, index) => (
+        <Skeleton key={index} theme={theme} width={width} height={14} />
+      ))}
+    </View>
+  );
+}
+
 function Conversation({ agentId }: { agentId: string }) {
   // Null for a moment after you start a chat.
   const agent = useAgent(agentId);
   // Paseo's full composer could switch a discussion out of reading only.
   const discussing = agent?.metadata[GOAL_KEY] === "discuss";
-  return <AgentChat agentId={agentId} composer={!agent ? false : discussing ? { controls: "none", placeholder: "Ask a question, or for a change to the issue" } : undefined} />;
+  return <AgentChat agentId={agentId} composer={!agent ? false : discussing ? { controls: "none", placeholder: "Ask a question, or say what should change" } : undefined} />;
 }
 
 function ChatTab({ theme, card, chat, selected, onPress }: { theme: Theme; card: BoardCard; chat: AgentRef; selected: boolean; onPress(): void }) {
@@ -95,6 +121,7 @@ function ChatTab({ theme, card, chat, selected, onPress }: { theme: Theme; card:
     if (was.current && !working) {
       void queryClient.invalidateQueries({ queryKey: ["board", card.project.projectRootPath] });
       void queryClient.invalidateQueries({ queryKey: ["pulls", card.key] });
+      void queryClient.invalidateQueries({ queryKey: ["drafts"] });
     }
     was.current = working;
   }, [working]);
