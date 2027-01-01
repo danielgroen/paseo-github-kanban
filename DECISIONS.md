@@ -1,5 +1,14 @@
 # Decisions
 
+## 2027-01-02: one menu for an issue, with delete in it
+
+- Editing and opening on GitHub moved under the three dots, and a right click on the board or in the list has the same
+  menu. Starting another build isn't in the latter, as its options are in the card.
+- Deleting can't be undone, so it asks first in Paseo's own window, and the issue stays on the board until GitHub has
+  deleted it. Archiving is still there to only hide one.
+- GitHub says per issue whether you may delete it. Without that, the option isn't there.
+- On a touch screen a long press lifts a card, so there it opens no menu.
+
 ## 2027-01-02: comments from GitHub are in the card, and agents read them
 
 - Comments are shown, not copied into the description, so it stays clear who said what.

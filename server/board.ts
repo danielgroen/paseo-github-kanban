@@ -32,6 +32,7 @@ type RawIssue = {
   stateReason: string | null;
   createdAt: string;
   updatedAt: string;
+  viewerCanDelete: boolean;
   labels: Nodes<{ name: string; color: string }>;
   assignees: Nodes<{ login: string }>;
   issueType: { name: string; color: string } | null;
@@ -52,7 +53,7 @@ const priorityField = (raw: RawFields) => raw.issueFields?.nodes.find((field) =>
 // Reading projects needs a token scope that `gh auth login` doesn't give, so
 // the query leaves them out unless a project is in use.
 const issueFields = (boardId: string | null) => `
-  id number title body url state stateReason createdAt updatedAt
+  id number title body url state stateReason createdAt updatedAt viewerCanDelete
   labels(first: 30) { nodes { name color } }
   assignees(first: 10) { nodes { login } }
   issueType { name color }
@@ -107,6 +108,7 @@ function toCard(raw: RawIssue, fields: RawFields, boardId: string | null): Card 
       : null,
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
+    canDelete: raw.viewerCanDelete,
   };
 }
 
@@ -410,4 +412,8 @@ export async function archiveCard(
     await gh(["issue", "close", String(number), "--repo", repo, "--reason", "not planned"]);
   }
   return {};
+}
+
+export async function deleteIssue(repo: string, number: number): Promise<void> {
+  await gh(["issue", "delete", String(number), "--repo", repo, "--yes"]);
 }

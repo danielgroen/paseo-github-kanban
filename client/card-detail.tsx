@@ -1,5 +1,4 @@
-import { openExternalUrl } from "@getpaseo/plugin/client";
-import { copyText, Icon, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/react-native";
+import { Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/react-native";
 import { type ReactNode, type RefObject, useContext, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { type CardPatch, COLUMNS, type ColumnId, type DraftStatus, type Fields, type Schedule } from "../shared/board";
@@ -10,6 +9,7 @@ import { useEscape } from "./escape";
 import { MenuButton } from "./filter-bar";
 import { IssueBody } from "./issue-body";
 import { IssueChat, SkeletonLines, StartingChat, TurnWatcher, useIssueChats, useShownChat } from "./issue-chats";
+import { useIssueMenu } from "./issue-menu";
 import { useKeyboardInset } from "./keyboard";
 import { Menu, type MenuOption, useMenu } from "./menu";
 import { Pager } from "./pager";
@@ -57,6 +57,8 @@ export function CardDetail({
   onBuildStarted,
   onOpenAgent,
   onArchive,
+  onDelete,
+  asking,
 }: {
   theme: Theme;
   compact: boolean;
@@ -78,8 +80,11 @@ export function CardDetail({
   onBuildStarted(): void;
   onOpenAgent(agentId: string): void;
   onArchive(): void;
+  onDelete(): void;
+  // Paseo's own window is open over this one, and Escape is for that.
+  asking: boolean;
 }) {
-  const toast = useToast();
+  const issueMenu = useIssueMenu(theme);
   const [{ width, height }, setSize] = useWindowSize();
   const [draft, setDraftState] = useState<Draft | null>(edits.get(card.key) ?? null);
   const setDraft = (next: Draft | null) => {
@@ -160,17 +165,12 @@ export function CardDetail({
     else if (changed) setDiscarding(true);
     else stopEditing();
   };
-  useEscape(leave);
+  useEscape(leave, !asking);
   const saveDraft = () => {
     if (!draft) return;
     const body = draft.body === plainLines(draft.from.body) ? draft.from.body : draft.body;
     onUpdate({ edit: { title: draft.title.trim(), body, from: draft.from } }, stopEditing);
   };
-  const copyLink = () =>
-    copyText(card.url).then(
-      () => toast.show("Link copied."),
-      () => toast.error(`Couldn't copy the link: ${card.url}`),
-    );
   const text = { color: theme.colors.foreground, fontSize: 13 };
 
   const title = beingWritten ? (
@@ -255,17 +255,18 @@ export function CardDetail({
         selected: [card.type?.name ?? ""],
         onSelect: (value) => value !== (card.type?.name ?? "") && onUpdate({ type: value || null }),
       },
-      more: {
-        options: [
-          ...(compact ? [{ value: "github", label: "Open on GitHub", icon: <Icon name="ExternalLink" size={14} color={theme.colors.foregroundMuted} /> }] : []),
-          { value: "copy", label: "Copy link", icon: <Icon name="Link" size={14} color={theme.colors.foregroundMuted} /> },
-          // Beside the tabs is no button once there is a Build tab.
-          ...(!wide && build && !done ? [{ value: "build", label: "Start another build", icon: <Icon name="Hammer" size={14} color={theme.colors.foregroundMuted} /> }] : []),
-          { value: "archive", label: done ? "Archive" : "Archive as not planned", icon: <Icon name="Archive" size={14} color={theme.colors.foregroundMuted} /> },
-        ],
-        selected: [],
-        onSelect: (value) => void (value === "github" ? openExternalUrl(card.url) : value === "copy" ? copyLink() : value === "build" ? builder.openOptions() : onArchive()),
-      },
+      more: issueMenu(card, {
+        onEdit: beingWritten
+          ? undefined
+          : () => {
+              setTab("details");
+              setDraft(editOf(card));
+            },
+        // Beside the tabs is no button once there is a Build tab.
+        onBuild: !wide && build && !done ? builder.openOptions : undefined,
+        onArchive,
+        onDelete,
+      }),
     };
   }
   const change = (id: string) => (row: View | null) => !saving && menu.open(id, row);
@@ -422,19 +423,6 @@ export function CardDetail({
           <TaskProgress theme={theme} body={card.body} column={card.column} />
           {writing ? <DraftBadge theme={theme} draft={writing} /> : null}
           {titleInBar ? null : <View style={{ flex: 1 }} />}
-          {!draft && !beingWritten ? (
-            <IconButton
-              theme={theme}
-              icon="Pencil"
-              size={16}
-              accessibilityLabel="Edit the title and description"
-              onPress={() => {
-                setTab("details");
-                setDraft({ title: card.title, body: plainLines(card.body), from: { title: card.title, body: card.body } });
-              }}
-            />
-          ) : null}
-          {compact ? null : <IconButton theme={theme} icon="ExternalLink" size={16} accessibilityLabel="Open on GitHub" onPress={() => void openExternalUrl(card.url)} />}
           {/* Archiving leaves the issue, and an edit with it. */}
           {!draft ? (
             <View ref={moreRef}>
@@ -653,6 +641,12 @@ function TabBar({ theme, padding, tabs, tab, onChange, trailing }: { theme: Them
 // An edit you walked away from, per issue, so going back on a phone doesn't lose it.
 const edits = new Map<string, Draft>();
 type Draft = { title: string; body: string; from: { title: string; body: string } };
+
+const editOf = (card: BoardCard): Draft => ({ title: card.title, body: plainLines(card.body), from: { title: card.title, body: card.body } });
+// Has the card open in its editor, with an edit you left there earlier if there is one.
+export function startEditing(card: BoardCard) {
+  if (!edits.has(card.key)) edits.set(card.key, editOf(card));
+}
 
 // GitHub's web editor saves Windows line endings; a text field turns them into plain ones.
 const plainLines = (body: string) => body.replaceAll("\r\n", "\n");

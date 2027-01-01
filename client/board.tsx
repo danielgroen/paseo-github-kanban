@@ -7,7 +7,7 @@ import { type CardPatch, COLUMNS, type ColumnId, type DraftStatus, type Schedule
 import { compareCards, type FilterId, matches, NO_FILTERS, SORTS, type SortId } from "../shared/filters";
 import { type FieldId, fieldsFor, toggleHidden } from "../shared/fields";
 import { LABELS } from "../shared/projects";
-import { CardDetail } from "./card-detail";
+import { CardDetail, startEditing } from "./card-detail";
 import {
   Button,
   ColumnHeading,
@@ -31,6 +31,7 @@ import {
 } from "./controls";
 import { type CardDrag, DragOverlay, Draggable, useCardDrag } from "./drag";
 import { ActiveFilters, FILTER_IDS, filterMenu, filterOptions, MenuButton, ToolButton } from "./filter-bar";
+import { DeleteIssue, RightClick, useIssueMenu } from "./issue-menu";
 import { ListView } from "./list-view";
 import { Menu, type MenuOption, useMenu } from "./menu";
 import { NewIssue } from "./new-issue";
@@ -62,6 +63,9 @@ const SNAP_COLUMN = { scrollSnapAlign: "start" } as object;
 
 // The column a phone was at, as the board loses it while an issue is open over it.
 let lastColumn = 0;
+
+// The id of the menu of one issue on the board, before its key.
+const ISSUE_MENU = "issue ";
 
 // Each screen starts fresh: on a phone an issue, and the window for a new one, open as their own.
 export function BoardSurface(props: PluginScreenProps) {
@@ -112,6 +116,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
     setOpenCard(null);
     setCreating(false);
   };
+  const [deleting, setDeleting] = useState<BoardCard | null>(null);
   const [clearingDone, setClearingDone] = useState(false);
   const [creating, setCreating] = useState(!!params.new);
   const startCreating = boards.repos.length > 0 ? () => (compact ? openOnPhone({ new: "1" }) : setCreating(true)) : undefined;
@@ -124,6 +129,9 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
     else tabsRef.current?.scrollTo({ x: 0, animated: true });
   }, [inView]);
   const menu = useMenu(drag.rootRef);
+  const issueMenu = useIssueMenu(theme);
+  const openIssueMenu = (key: string, at: { x: number; y: number }) => menu.openAt(ISSUE_MENU + key, at);
+  const menuKey = menu.menu?.id.startsWith(ISSUE_MENU) ? menu.menu.id.slice(ISSUE_MENU.length) : null;
   const [boardWidth, setBoardWidth] = useState(0);
 
   const cards = useMemo(() => boards.cards.filter((card) => card.onBoard), [boards.cards]);
@@ -182,6 +190,10 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
     updatePrefs({ filters: { ...filters, [id]: picked.includes(value) ? picked.filter((v) => v !== value) : [...picked, value] } });
   };
 
+  const archiveCard = (card: BoardCard) => {
+    archive.mutate(card);
+    toast.show(`Archived ${cardRef(card)}. ${card.column === "done" ? "Remove the kanban:archived label" : "Reopen it"} on GitHub to bring it back.`);
+  };
   const archiveKey = (key: string) => {
     const target = boards.cards.find((c) => c.key === key);
     if (target) archive.mutate(target);
@@ -235,9 +247,10 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
         compact={layout.compact}
         byColumn={byColumn}
         schedules={schedules}
-        openKey={openCard}
+        openKey={openCard ?? menuKey}
         onOpen={openIssue}
         onArchive={archiveKey}
+        onMenu={openIssueMenu}
         onDoneMenu={(button) => menu.open("done", button)}
         drafts={drafts}
         onCreate={compact ? undefined : startCreating}
@@ -299,9 +312,10 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
                 shows={shows}
                 schedules={schedules}
                 drag={drag}
-                openKey={openCard}
+                openKey={openCard ?? menuKey}
                 onOpen={openIssue}
                 onArchive={archiveKey}
+                onMenu={openIssueMenu}
                 onDoneMenu={(button) => menu.open("done", button)}
               />
             ))}
@@ -401,6 +415,22 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
         // Another board has other projects and labels, so filters would only hide its cards.
         onSelect: (value) => value !== (boardId ?? LABELS) && updatePrefs({ board: value, filters: NO_FILTERS }),
       };
+    }
+    const target = menuKey && boards.cards.find((c) => c.key === menuKey);
+    if (target) {
+      const draft = drafts.get(target.key);
+      return issueMenu(target, {
+        // While an agent writes it up, the two would undo each other.
+        onEdit:
+          draft && !draft.error
+            ? undefined
+            : () => {
+                startEditing(target);
+                openIssue(target.key);
+              },
+        onArchive: () => archiveCard(target),
+        onDelete: () => setDeleting(target),
+      });
     }
     if (id === "card-labels" && card && cardFields) {
       const on = card.labels.map((label) => label.name);
@@ -514,6 +544,18 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
         />
       ) : null}
 
+      <DeleteIssue
+        theme={theme}
+        card={deleting}
+        boardId={boardId ?? null}
+        scheduled={!!deleting && schedules.has(deleting.key)}
+        onClose={() => setDeleting(null)}
+        onDeleted={(card) => {
+          setDeleting(null);
+          if (openCard === card.key) close();
+          toast.show(`Deleted ${cardRef(card)}.`);
+        }}
+      />
       <Modal title="Archive all done cards" open={clearingDone} onOpenChange={setClearingDone}>
         <Modal.Content>
           <Text style={{ color: theme.colors.foreground, fontSize: 14, lineHeight: 20 }}>
@@ -551,9 +593,10 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
           onBuildStarted={() => move.mutate({ card, column: "in-progress" })}
           onArchive={() => {
             close();
-            archive.mutate(card);
-            toast.show(`Archived ${cardRef(card)}. ${card.column === "done" ? "Remove the kanban:archived label" : "Reopen it"} on GitHub to bring it back.`);
+            archiveCard(card);
           }}
+          onDelete={() => setDeleting(card)}
+          asking={!!deleting}
         />
       ) : null}
 
@@ -593,6 +636,7 @@ function Column({
   openKey,
   onOpen,
   onArchive,
+  onMenu,
   onDoneMenu,
   onCreate,
   shows,
@@ -608,6 +652,7 @@ function Column({
   openKey: string | null;
   onOpen(key: string): void;
   onArchive(key: string): void;
+  onMenu(key: string, at: { x: number; y: number }): void;
   onDoneMenu?(button: View | null): void;
   // Shows a tile for a new issue below the cards.
   onCreate?(): void;
@@ -651,18 +696,20 @@ function Column({
         {/* An empty column needs no text: the lane shows it's there. */}
         {cards.map((card) => (
             <Draggable key={card.key} drag={drag} card={card}>
-              <CardTile
-                theme={theme}
-                card={card}
-                schedule={schedules.get(card.key)}
-                draft={drafts.get(card.key)}
-                shows={shows}
-                open={card.key === openKey}
-                onPress={() => !drag.justDropped() && onOpen(card.key)}
-                onArchive={() => onArchive(card.key)}
-                onLongPress={drag.arm ? () => drag.arm!(card.key) : undefined}
-                onPressOut={drag.disarm}
-              />
+              <RightClick onOpen={(at) => onMenu(card.key, at)}>
+                <CardTile
+                  theme={theme}
+                  card={card}
+                  schedule={schedules.get(card.key)}
+                  draft={drafts.get(card.key)}
+                  shows={shows}
+                  open={card.key === openKey}
+                  onPress={() => !drag.justDropped() && onOpen(card.key)}
+                  onArchive={() => onArchive(card.key)}
+                  onLongPress={drag.arm ? () => drag.arm!(card.key) : undefined}
+                  onPressOut={drag.disarm}
+                />
+              </RightClick>
             </Draggable>
           ))}
       </ScrollView>

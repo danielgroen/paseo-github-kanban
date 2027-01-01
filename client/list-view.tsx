@@ -18,6 +18,7 @@ import {
   type Theme,
   TypeTag,
 } from "./controls";
+import { RightClick } from "./issue-menu";
 import { RepoTag } from "./repo-icon";
 import { type BoardCard, cardRef, repoName } from "./use-boards";
 
@@ -31,6 +32,7 @@ export function ListView({
   openKey,
   onOpen,
   onArchive,
+  onMenu,
   onDoneMenu,
   onCreate,
   shows,
@@ -43,6 +45,7 @@ export function ListView({
   openKey: string | null;
   onOpen(key: string): void;
   onArchive(key: string): void;
+  onMenu(key: string, at: { x: number; y: number }): void;
   onDoneMenu(button: View | null): void;
   onCreate?(): void;
   shows(field: FieldId): boolean;
@@ -80,19 +83,20 @@ export function ListView({
                 }}
               >
                 {cards.map((card, index) => (
-                  <ListRow
-                    key={card.key}
-                    theme={theme}
-                    card={card}
-                    compact={compact}
-                    schedule={schedules.get(card.key)}
-                    draft={drafts.get(card.key)}
-                    shows={shows}
-                    first={index === 0}
-                    open={card.key === openKey}
-                    onPress={() => onOpen(card.key)}
-                    onArchive={() => onArchive(card.key)}
-                  />
+                  <RightClick key={card.key} onOpen={(at) => onMenu(card.key, at)}>
+                    <ListRow
+                      theme={theme}
+                      card={card}
+                      compact={compact}
+                      schedule={schedules.get(card.key)}
+                      draft={drafts.get(card.key)}
+                      shows={shows}
+                      first={index === 0}
+                      open={card.key === openKey}
+                      onPress={() => onOpen(card.key)}
+                      onArchive={() => onArchive(card.key)}
+                    />
+                  </RightClick>
                 ))}
               </View>
             )}

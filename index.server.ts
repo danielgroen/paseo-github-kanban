@@ -4,7 +4,7 @@ import { addComment, listComments } from "./server/comments";
 import { createIssue, listDrafts } from "./server/drafts";
 import { addIssueTools, forgetAgent } from "./server/issue-tools";
 import { listPulls, mergePull } from "./server/pulls";
-import { cancelSchedule, createSchedule, listSchedules, rememberPaseo, runDueSchedules } from "./server/schedules";
+import { cancelSchedule, createSchedule, deleteCard, listSchedules, rememberPaseo, runDueSchedules } from "./server/schedules";
 import {
   addCommentRpc,
   archiveCardRpc,
@@ -12,6 +12,7 @@ import {
   cancelScheduleRpc,
   createCardRpc,
   createScheduleRpc,
+  deleteCardRpc,
   listBoardsRpc,
   listCommentsRpc,
   listDraftsRpc,
@@ -35,6 +36,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(updateCardRpc, updateCard);
   server.handle(moveCardRpc, moveCard);
   server.handle(archiveCardRpc, archiveCard);
+  server.handle(deleteCardRpc, deleteCard);
   server.handle(listCommentsRpc, listComments);
   server.handle(addCommentRpc, addComment);
   server.handle(listPullsRpc, listPulls);

@@ -145,6 +145,23 @@ export function onPressBeside(view: unknown, onPress: () => void): () => void {
   return () => page.document.removeEventListener("pointerdown", listener, true);
 }
 
+type RightClick = { clientX: number; clientY: number; pointerType?: string; preventDefault(): void };
+type RightClickTarget = { addEventListener(type: "contextmenu", listener: (event: RightClick) => void, capture: true): void; removeEventListener(type: "contextmenu", listener: (event: RightClick) => void, capture: true): void };
+
+// Calls back instead of showing the browser's own menu. A long press on a touch screen counts as
+// a right click too, but there it lifts a card.
+export function onRightClick(view: unknown, onClick: (at: { x: number; y: number }) => void): () => void {
+  if (!isWeb || isTouchWeb || !view) return () => {};
+  const element = view as RightClickTarget;
+  const listener = (event: RightClick) => {
+    if (event.pointerType === "touch") return;
+    event.preventDefault();
+    onClick({ x: event.clientX, y: event.clientY });
+  };
+  element.addEventListener("contextmenu", listener, true);
+  return () => element.removeEventListener("contextmenu", listener, true);
+}
+
 // A phone's or tablet's browser: there a finger that moves scrolls.
 export const isTouchWeb = isWeb && !!page.matchMedia?.("(pointer: coarse)").matches;
 

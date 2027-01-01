@@ -38,6 +38,8 @@ Drag a card to another column to move it. On touch screens, long-press it first.
 
 In the card view, setting the status to **Done** closes the issue as completed. **Archive**, under the three dots, hides the card. An open issue is closed as "not planned". A done issue stays closed as completed and gets the `kanban:archived` label. Reopen the issue, or remove the label, on GitHub to bring it back.
 
+**Delete issue** removes the issue and its comments from GitHub for good, after asking you. A scheduled build for it is cancelled; chats, branches and pull requests stay. GitHub only lets admins of a repo do this, so elsewhere the option isn't there.
+
 To clear out Done, use the archive button on a done card, or **Archive all** under the three dots in the Done column's heading.
 
 The board refreshes every 5 minutes, when you come back to it and when you press refresh. The button beside that opens the same board on GitHub. On a phone both are under **View**. The number next to **Kanban** in the sidebar is how many issues are in review, whatever the board is filtered on. It refreshes every 5 minutes too, also while the board is closed.
@@ -70,9 +72,9 @@ A card in review with tasks that aren't ticked off shows its count in orange.
 
 Click a card to open it. It has the tabs **Details**, **Chat** and, once something is being built, **Build**. The description is shown as Markdown, and task-list items can be ticked. The status, priority, type and labels are next to it, where you can change them, along with the project, board, assignees and dates. On a narrow screen they are a row of buttons below the title, which scrolls sideways. If someone changed a task on GitHub in the meantime, the plugin asks you to refresh instead of overwriting it.
 
-The pencil at the top edits the title and description. Next to it you can open the issue on GitHub, and the three dots have **Copy link** and **Archive**.
+The three dots at the top have **Edit** for the title and description, **Open on GitHub**, **Copy link**, **Archive** and **Delete issue**. With a mouse, a right click on an issue on the board or in the list gives the same menu.
 
-On a phone a card is a screen of its own: Paseo's back button goes to the board, and **Open on GitHub** is under the three dots. An edit you didn't save is still there when you return. Swipe between the tabs, or tap them. The title scrolls along with the description and then shows in the bar at the top.
+On a phone a card is a screen of its own: Paseo's back button goes to the board. An edit you didn't save is still there when you return. Swipe between the tabs, or tap them. The title scrolls along with the description and then shows in the bar at the top.
 
 When a pull request will close the issue, the card view shows it with its checks. **Merge pull request** merges it, after a confirmation and with the merge method you last used in that repo. The button is off while GitHub wouldn't allow the merge, with the reason next to it. **View changes** opens the diff on GitHub.
 
