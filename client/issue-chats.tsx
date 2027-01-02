@@ -136,6 +136,18 @@ export function useBuilding(): ReadonlyMap<string, readonly AgentRef[]> {
   return new Map(groups.map(({ key, items }) => [key, items]));
 }
 
+// The issues, by link, whose builder can't go on before you answer it. Paseo doesn't say so of
+// the agent itself, but it does of its workspace, and each build has one of its own.
+export function useAskingBuilds(): ReadonlySet<string> {
+  const workspaces = useWorkspaces({ where: (workspace) => workspace.status === "needs_input" });
+  const agents = useAgents({
+    where: (agent) =>
+      !agent.background && agent.metadata[GOAL_KEY] === "build" && typeof agent.metadata[ISSUE_KEY] === "string" && workspaces.some((workspace) => workspace.key === agent.workspace.key),
+    groupBy: (agent) => agent.metadata[ISSUE_KEY] as string,
+  });
+  return new Set(agents.map(({ key }) => key));
+}
+
 // Loads the issue again at the end of a chat's turn: by then the agent may have
 // changed it or opened a pull request. Draws nothing.
 export function TurnWatcher({ card, chat, onWork }: { card: BoardCard; chat: AgentRef; onWork?(): void }) {

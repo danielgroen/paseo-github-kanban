@@ -5,6 +5,8 @@ import { type BoardColumn, type DraftStatus, type QueueItem, type Schedule } fro
 import type { FieldId } from "../shared/fields";
 import { timeAgo } from "../shared/time";
 import {
+  BuildBadge,
+  type BuildState,
   ColumnHeading,
   ColumnMenuButton,
   DraftBadge,
@@ -44,6 +46,7 @@ export function ListView({
   hasMenu,
   onColumnMenu,
   queue,
+  buildState,
   onCreate,
   shows,
   quick,
@@ -57,6 +60,8 @@ export function ListView({
   landing?: string;
   byColumn: Map<string, BoardCard[]>;
   schedules: Map<string, Schedule>;
+  // Of an issue, by its link.
+  buildState(url: string): BuildState | undefined;
   drafts: Map<string, DraftStatus>;
   openKey: string | null;
   onOpen(key: string): void;
@@ -113,6 +118,7 @@ export function ListView({
                       schedule={schedules.get(card.key)}
                       draft={drafts.get(card.key)}
                       queued={queue.get(card.key)}
+                      build={buildState(card.url)}
                       shows={shows}
                       quick={quick}
                       recurring={recurring.has(card.key)}
@@ -141,6 +147,7 @@ function ListRow({
   schedule,
   draft,
   queued,
+  build,
   shows,
   quick,
   recurring,
@@ -156,6 +163,7 @@ function ListRow({
   schedule?: Schedule;
   draft?: DraftStatus;
   queued?: QueueItem;
+  build?: BuildState;
   shows(field: FieldId): boolean;
   quick: QuickFilters;
   recurring: boolean;
@@ -206,7 +214,7 @@ function ListRow({
             {recurring ? <RecurringMark theme={theme} /> : null}
             {shows("pull") ? <CardPull theme={theme} card={card} /> : null}
             {shows("tasks") ? <TaskProgress theme={theme} body={card.body} column={card.column} /> : null}
-            {schedule ? <ScheduleBadge theme={theme} schedule={schedule} /> : null}{queued ? <QueueBadge theme={theme} item={queued} /> : null}
+            {schedule ? <ScheduleBadge theme={theme} schedule={schedule} /> : null}{queued ? <QueueBadge theme={theme} item={queued} /> : null}{build ? <BuildBadge theme={theme} state={build} /> : null}
             {draft ? <DraftBadge theme={theme} draft={draft} /> : null}
           </View>
         </View>
@@ -230,7 +238,7 @@ function ListRow({
             {shows("labels") && card.labels.length > 2 ? <Text style={muted}>+{card.labels.length - 2}</Text> : null}
           </View>
           {draft ? <DraftBadge theme={theme} draft={draft} /> : null}
-          {schedule ? <ScheduleBadge theme={theme} schedule={schedule} /> : null}{queued ? <QueueBadge theme={theme} item={queued} /> : null}
+          {schedule ? <ScheduleBadge theme={theme} schedule={schedule} /> : null}{queued ? <QueueBadge theme={theme} item={queued} /> : null}{build ? <BuildBadge theme={theme} state={build} /> : null}
           {shows("assignees") && card.assignees.length > 0 ? (
             <Text style={muted} numberOfLines={1}>
               @{card.assignees[0]}

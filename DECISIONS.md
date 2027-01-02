@@ -176,3 +176,10 @@ there made it jump back.
 - Moving a card away from a builder at work always asks, without remembering: a slip would cost a running turn.
 - Plugins have no plain stop for an agent. Opening its chat again does it, and keeps what was said.
 - Run all leaves out issues with an open pull request, as a draft can now be in To do.
+
+## 2027-01-02: a card says what its builder is doing
+
+- The state comes from the app's live list of agents, not from GitHub, so it is right at once and costs no requests.
+- **Needs you** comes from the status of the workspace. The agent itself never says it waits for permission, though the SDK has a field for it.
+- **Starting…** is only known where you pressed the button. Builds the daemon starts go straight to **Building**.
+- An issue opens at **Build** only while its builder works. After that you more likely come for the issue or its pull request.
