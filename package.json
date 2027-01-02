@@ -1,6 +1,6 @@
 {
   "name": "paseo-github-kanban",
-  "version": "0.16.1",
+  "version": "0.17.0",
   "description": "Kanban board for Paseo backed by GitHub issues, with one-click agents per card.",
   "keywords": [
     "paseo",

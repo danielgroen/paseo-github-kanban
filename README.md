@@ -36,7 +36,7 @@ Without a board, or when you pick **All issues, by kanban label**, every issue i
 
 Drag a card to another column to move it. On touch screens, long-press it first. You can also change the status in the card view. Moving a card changes its status or label, or closes or reopens the issue. You can manage the same board from GitHub, the `gh` CLI, or an agent. Columns keep a minimum width; when they don't fit, the board scrolls sideways, also while you drag. On a phone you see one column and the edge of the next: swipe to it, or tap its name above. You can drop a card on those names too.
 
-In the card view, setting the status to **Done** closes the issue as completed. **Archive**, under the three dots, hides the card. An open issue is closed as "not planned". A done issue stays closed as completed and gets the `kanban:archived` label. Reopen the issue, or remove the label, on GitHub to bring it back.
+In the card view, setting the status to **Done** closes the issue as completed. **Archive**, under the three dots, hides the card. The chain at the top copies the link to the issue. An open issue is closed as "not planned". A done issue stays closed as completed and gets the `kanban:archived` label. Reopen the issue, or remove the label, on GitHub to bring it back.
 
 **Delete issue** removes the issue and its comments from GitHub for good, after asking you. A scheduled build for it is cancelled; chats, branches and pull requests stay. GitHub only lets admins of a repo do this, so elsewhere the option isn't there.
 
@@ -76,7 +76,7 @@ The three dots at the top have **Edit** for the title and description, **Open on
 
 On a phone a card is a screen of its own: Paseo's back button goes to the board. An edit you didn't save is still there when you return. Swipe between the tabs, or tap them. The title scrolls along with the description and then shows in the bar at the top.
 
-When a pull request will close the issue, a purple **Merge** button takes the place of the build button. It asks first, and uses the merge method you last used in that repo. While GitHub wouldn't allow the merge the button is off, with the reason below it. Once merged it is gray and says **Merged**. The checks are one line ("3/4 passed"); press it to see each job. **PR** among the fields opens the pull request on GitHub, and **Start another build** is under the three dots.
+When a pull request will close the issue, a purple **Merge** button takes the place of the build button. It asks first, and uses the merge method you last used in that repo. While GitHub wouldn't allow the merge the button is off, with the reason below it. Once merged it is gray and says **Merged**. The checks are one line ("3/4 passed"); press it to see each job. The arrow beside the button has **See diff**, which opens the changes on GitHub. While the pull request is a draft and the card has a build, the button says **Continue build** and takes you to it. **PR** among the fields opens the pull request on GitHub, and **Start another build** is under the three dots.
 
 On the board and in the list an icon shows the pull request: green when it's open, purple when it's merged, red when it can't be merged and gray for a draft. It is red for conflicts, a branch that is behind, or a required check or review that is missing. Hide it with **Pull request** under **View → Fields**.
 
@@ -102,7 +102,7 @@ You stay on the issue while the agent works. The line above the field says what 
 
 In the Chat tab you can start another chat with **+**, switch between them, or open one in Paseo itself. These chats stay in Paseo; they are not comments on GitHub.
 
-An archived chat stays in the card, marked **Archived**, and you can still read it. Your next message starts a new one. An archived build also still counts as a build.
+An archived chat stays in the card, marked **Archived**, and you can still read it. Your next message starts a new one. An archived build also still counts as a build. Press **Continue** below it to go on, with or without a message. The same agent goes on if its worktree is still there. Otherwise a new one starts on the branch of the pull request, and is told what the last one said.
 
 The agent runs in the project's own checkout, without a worktree, and can't change files: everything except reading files and updating this one issue is refused. If the issue changed since the agent last read it, its update is refused too and it has to read the issue again, so your own edits stay. Changing the issue needs an agent that accepts tools from Paseo plugins.
 

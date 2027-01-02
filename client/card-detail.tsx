@@ -1,10 +1,10 @@
 import { openExternalUrl } from "@getpaseo/plugin/client";
-import { Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/react-native";
-import { type ReactNode, type RefObject, useContext, useRef, useState } from "react";
+import { copyText, Icon, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/react-native";
+import { type ReactNode, type RefObject, useContext, useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { type CardPatch, COLUMNS, type ColumnId, type DraftStatus, type Fields, type Schedule } from "../shared/board";
 import { timeAgo } from "../shared/time";
-import { Button, columnColor, DraftBadge, IconButton, inputStyle, LabelPill, PriorityTag, ScheduleBadge, Skeleton, TaskProgress, type Theme, Touch, TypeTag } from "./controls";
+import { Button, columnColor, DraftBadge, IconButton, inputStyle, LabelPill, PriorityTag, ScheduleBadge, Skeleton, type Theme, Touch, TypeTag } from "./controls";
 import { Comments } from "./comments";
 import { useEscape } from "./escape";
 import { MenuButton } from "./filter-bar";
@@ -16,7 +16,7 @@ import { Menu, type MenuOption, useMenu } from "./menu";
 import { Pager } from "./pager";
 import { PullIcon, usePullRequest, usePulls } from "./pull-request";
 import { RepoIcon, RepoTag } from "./repo-icon";
-import { useBuild, useChatField } from "./start-agent";
+import { useBuild, useChatField, useContinueBuild } from "./start-agent";
 import type { PaseoProject } from "./paseo-types";
 import { type BoardCard, repoName } from "./use-boards";
 
@@ -155,11 +155,14 @@ export function CardDetail({
       onBuildStarted();
     },
   });
-  const pullRequest = usePullRequest({ theme, card, small: !wide });
+  const archivedBuild = build !== null && builds.some(({ id, live }) => id === build && !live);
+  const goToBuild = build && !done && tab !== "build" ? () => setTab("build") : undefined;
+  const pullRequest = usePullRequest({ theme, card, small: !wide, onMenu: (button) => menu.open("pull", button), onContinue: goToBuild });
+  const resume = useContinueBuild({ theme, card, boardId, rootRef, agentId: archivedBuild ? build : null, pull: pullRequest.pull?.merged ? null : pullRequest.pull, onStarted: pickBuild });
   // A build leads to a pull request, whose button then takes this place.
   const action = (!builder.open && pullRequest.button) || (done ? null : builder.button);
-  const keyboard = useKeyboardInset(rootRef, chatShown || tab === "build");
-  const typed = composer.typed || builder.typed;
+  const keyboard = useKeyboardInset(rootRef, chatShown || (tab === "build" && !archivedBuild));
+  const typed = composer.typed || builder.typed || resume.typed;
   const changed = !!draft && (draft.title.trim() !== draft.from.title || draft.body !== plainLines(draft.from.body));
   const stopEditing = () => {
     setDraft(null);
@@ -261,6 +264,14 @@ export function CardDetail({
         selected: [card.type?.name ?? ""],
         onSelect: (value) => value !== (card.type?.name ?? "") && onUpdate({ type: value || null }),
       },
+      pull: {
+        options: [
+          { value: "diff", label: "See diff", icon: <Icon name="FileDiff" size={14} color={theme.colors.foregroundMuted} /> },
+          ...(goToBuild ? [{ value: "build", label: "Continue build", icon: <Icon name="Hammer" size={14} color={theme.colors.foregroundMuted} /> }] : []),
+        ],
+        selected: [],
+        onSelect: (value) => (value === "build" ? goToBuild?.() : pullRequest.pull && void openExternalUrl(`${pullRequest.pull.url}/files`)),
+      },
       more: issueMenu(card, {
         onEdit: beingWritten
           ? undefined
@@ -340,7 +351,7 @@ export function CardDetail({
   );
 
   const buildPage = build ? (
-    <IssueChat theme={theme} goal="build" agentId={build} chats={builds} onPick={pickBuild} onOpen={onOpenAgent} />
+    <IssueChat theme={theme} goal="build" agentId={build} chats={builds} onPick={pickBuild} onOpen={onOpenAgent} below={done || builds.some(({ live }) => live) ? null : resume.field} />
   ) : null;
   const chatPage =
     chat && !another ? (
@@ -421,7 +432,7 @@ export function CardDetail({
       onPressOutside={() => !typed && leave()}
       onSize={setSize}
       overlay={
-        openMenu && menu.menu ? <Menu theme={theme} menu={menu.menu} {...openMenu} onClose={menu.close} /> : (composer.menu ?? builder.menu)
+        openMenu && menu.menu ? <Menu theme={theme} menu={menu.menu} {...openMenu} onClose={menu.close} /> : (composer.menu ?? builder.menu ?? resume.menu)
       }
     >
       {[...chats, ...builds].map(({ id, live }) => (live ? <TurnWatcher key={id} card={card} chat={live} /> : null))}
@@ -437,7 +448,7 @@ export function CardDetail({
           ) : (
             <RepoTag theme={theme} project={card.project} name={repoName(card)} />
           )}
-          <TaskProgress theme={theme} body={card.body} column={card.column} />
+          <CopyLink theme={theme} url={card.url} />
           {writing ? <DraftBadge theme={theme} draft={writing} /> : null}
           {titleInBar ? null : <View style={{ flex: 1 }} />}
           {/* Archiving leaves the issue, and an edit with it. */}
@@ -628,6 +639,32 @@ function HeaderRow({ theme, padding, end, children }: { theme: Theme; padding: n
     >
       {children}
     </View>
+  );
+}
+
+// Copies the link to the issue on GitHub, and says so for a moment.
+function CopyLink({ theme, url }: { theme: Theme; url: string }) {
+  const toast = useToast();
+  const [copied, setCopied] = useState(0);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(0), 1_500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  return (
+    <IconButton
+      theme={theme}
+      icon="Link"
+      size={16}
+      label={copied ? "Copied" : undefined}
+      accessibilityLabel="Copy the link to the issue"
+      onPress={() =>
+        void copyText(url).then(
+          () => setCopied((times) => times + 1),
+          () => toast.error(`Couldn't copy the link: ${url}`),
+        )
+      }
+    />
   );
 }
 

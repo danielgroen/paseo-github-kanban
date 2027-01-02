@@ -33,6 +33,7 @@ type Workspaces<Workspace, Config> = {
     title: string;
     source:
       | { kind: "worktree"; cwd: string; projectId: string; action: "branch-off" }
+      | { kind: "worktree"; cwd: string; projectId: string; action: "checkout"; refName: string }
       | { kind: "directory"; path: string; projectId: string };
     firstAgentContext: { prompt: string };
   }): Promise<Workspace & { agents: { create(input: AgentInput<Config>): Promise<{ id: string }> } }>;
@@ -72,6 +73,7 @@ export async function startAgent<Workspace, Config extends AgentConfig>(
     prompt,
     goal,
     comments = "",
+    branch,
     images = [],
   }: {
     card: Card;
@@ -81,6 +83,8 @@ export async function startAgent<Workspace, Config extends AgentConfig>(
     goal: AgentGoal;
     // From commentsForAgent: the attachment of an issue has no place of its own for them.
     comments?: string;
+    // Goes on with the work that is on it, instead of starting a new one.
+    branch?: string;
     images?: AgentImages;
   },
 ): Promise<string> {
@@ -89,7 +93,7 @@ export async function startAgent<Workspace, Config extends AgentConfig>(
     source:
       goal === "discuss"
         ? { kind: "directory", path: project.projectRootPath, projectId: project.projectId }
-        : { kind: "worktree", cwd: project.projectRootPath, projectId: project.projectId, action: "branch-off" },
+        : { kind: "worktree", cwd: project.projectRootPath, projectId: project.projectId, ...(branch ? { action: "checkout", refName: branch } : { action: "branch-off" }) },
     firstAgentContext: { prompt },
   });
   try {
