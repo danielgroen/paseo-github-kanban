@@ -28,7 +28,13 @@ type Board = { repo: Repo; fields: Fields; cards: Card[] };
 export type BoardRepo = { project: PaseoProject; repo: Repo; fields: Fields };
 
 // A card plus where it lives, so one view can mix repos.
-export type BoardCard = Card & { key: string; repo: Repo; project: PaseoProject };
+export type BoardCard = Card & {
+  key: string;
+  repo: Repo;
+  project: PaseoProject;
+  // While a builder works on it, it shows in progress. This is where it is without one.
+  behind?: ColumnId;
+};
 
 export function boardCard(card: Card, repo: Repo, project: PaseoProject): BoardCard {
   return { ...card, key: `${repo.nameWithOwner}#${card.number}`, repo, project };
@@ -114,7 +120,8 @@ function useCardMutation<Input extends { card: BoardCard }>(
   return useMutation({
     mutationFn: options.send,
     onMutate: async (input: Input) => {
-      const { key: _key, repo: _repo, project, ...data } = input.card;
+      const { key: _key, repo: _repo, project, behind, ...shown } = input.card;
+      const data = { ...shown, column: behind ?? shown.column };
       await queryClient.cancelQueries({ queryKey: boardKey(project, boardId) });
       putCard(project, options.apply(data, input));
       return { previous: data };

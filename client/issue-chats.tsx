@@ -127,9 +127,18 @@ function statusOf(theme: Theme, agent: AgentState): [string, string] {
   return ["Waiting for you", theme.colors.foregroundMuted];
 }
 
+// The builders at work, by the link of their issue.
+export function useBuilding(): ReadonlyMap<string, readonly AgentRef[]> {
+  const groups = useAgents({
+    where: (agent) => isWorking(agent) && !agent.background && agent.metadata[GOAL_KEY] === "build" && typeof agent.metadata[ISSUE_KEY] === "string",
+    groupBy: (agent) => agent.metadata[ISSUE_KEY] as string,
+  });
+  return new Map(groups.map(({ key, items }) => [key, items]));
+}
+
 // Loads the issue again at the end of a chat's turn: by then the agent may have
 // changed it or opened a pull request. Draws nothing.
-export function TurnWatcher({ card, chat }: { card: BoardCard; chat: AgentRef }) {
+export function TurnWatcher({ card, chat, onWork }: { card: BoardCard; chat: AgentRef; onWork?(): void }) {
   const agent = useAgent(chat);
   const queryClient = useQueryClient();
   const working = isWorking(agent);
@@ -140,6 +149,8 @@ export function TurnWatcher({ card, chat }: { card: BoardCard; chat: AgentRef })
       void queryClient.invalidateQueries({ queryKey: ["pulls", card.key] });
       void queryClient.invalidateQueries({ queryKey: ["drafts"] });
     }
+    // You sent it a message.
+    if (!was.current && working) onWork?.();
     was.current = working;
   }, [working]);
   return null;

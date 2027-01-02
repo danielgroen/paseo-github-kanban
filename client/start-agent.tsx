@@ -4,8 +4,8 @@ import { Icon, TextInput, useToast } from "@getpaseo/plugin/client/react-native"
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { boardSettings, type Card, listCommentsRpc, updateCardRpc } from "../shared/board";
-import { buildPrompt, discussInstructions, DONE_RULES, ISSUE_RULES } from "../shared/chats";
+import { boardSettings, type Card, listCommentsRpc, listPullsRpc, updateCardRpc } from "../shared/board";
+import { buildPrompt, discussInstructions, DONE_RULES, GOAL_KEY, ISSUE_KEY, ISSUE_RULES } from "../shared/chats";
 import { commentsForAgent } from "../shared/comments";
 import { type AgentConfig, startAgent } from "../shared/start-agent";
 import { runAtLabel, schedulePresets } from "../shared/time";
@@ -133,6 +133,54 @@ export function useStartBuild(boardId: string | null) {
     // knows what it is given. Without a change, this answers with the card as it is.
     const [latest, { comments }] = await Promise.all([readCard({ repo, boardId, number: card.number }), listComments({ repo, number: card.number })]);
     return startAgent(paseo, { card: latest, comments: commentsForAgent(comments), project: card.project, config, prompt: promptFor?.(latest) ?? buildPrompt(latest, repo), goal: "build" });
+  };
+}
+
+// The last chat that built an issue, also when it's archived.
+export async function lastBuild(paseo: PaseoApi, url: string): Promise<string | null> {
+  // ponytail: looks at 200 of each, as Paseo can't search on the issue itself.
+  for (const query of [{}, { filter: { archivedOnly: true }, sort: [{ key: "archived_at" as const, direction: "desc" as const }] }]) {
+    const { entries } = await paseo.agents.list({ ...query, page: { limit: 200 } });
+    const builds = entries.map(({ agent }) => agent).filter((agent) => agent.metadata?.[ISSUE_KEY] === url && agent.metadata[GOAL_KEY] === "build");
+    if (builds.length > 0) return builds.reduce((last, agent) => (agent.updatedAt > last.updatedAt ? agent : last)).id;
+  }
+  return null;
+}
+
+// Goes on with a build. A message wakes its chat while the worktree is still there; otherwise,
+// or without a chat, a new agent takes over on the branch of the pull request.
+export function useResumeBuild(boardId: string | null) {
+  const paseo = usePaseo();
+  const readCard = useRpc(updateCardRpc);
+  const listComments = useRpc(listCommentsRpc);
+  const listPulls = useRpc(listPullsRpc);
+  return async (card: BoardCard, agentId: string | null, config: AgentConfig, extra = ""): Promise<string> => {
+    const repo = card.repo.nameWithOwner;
+    const agent = agentId === null ? null : paseo.agents.ref(agentId);
+    if (agent) {
+      try {
+        await agent.send(extra || "Go on where you stopped. If you were waiting for something, check whether it is there now.");
+        return agent.id;
+      } catch (error) {
+        if (!/directory does not exist/i.test(errorMessage(error))) throw error;
+      }
+    }
+    const [latest, { comments }, { pulls }, lastAnswer] = await Promise.all([
+      readCard({ repo, boardId, number: card.number }),
+      listComments({ repo, number: card.number }),
+      listPulls({ repo, number: card.number }),
+      // Worth having, but not worth failing for.
+      agent?.timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true }).then(
+        ({ entries }) => {
+          const last = entries.map(({ item }) => item).findLast((item) => item.type === "assistant_message");
+          return last ? last.text.slice(-MAX_ANSWER) : null;
+        },
+        () => null,
+      ) ?? null,
+    ]);
+    const open = pulls.findLast((pull) => !pull.merged) ?? null;
+    const prompt = [continuePrompt(latest, repo, open, lastAnswer), extra].filter(Boolean).join("\n\n");
+    return startAgent(paseo, { card: latest, comments: commentsForAgent(comments), project: card.project, config, prompt, goal: "build", branch: open?.branch });
   };
 }
 
@@ -371,58 +419,29 @@ export function useChatField({
   };
 }
 
-// Under an archived build: goes on with it. Your message wakes the chat itself while its worktree is
-// still there; otherwise a new agent takes over on the branch of the pull request.
-export function useContinueBuild({ theme, card, boardId, rootRef, agentId, pull, onStarted }: {
+// Under an archived build: goes on with it.
+export function useContinueBuild({ theme, card, boardId, rootRef, agentId, onStarted }: {
   theme: Theme;
   card: BoardCard;
   boardId: string | null;
   rootRef: RefObject<View | null>;
   // The archived chat, or null when there is nothing to go on with.
   agentId: string | null;
-  pull: PullRef | null;
   onStarted(agentId: string): void;
 }): { field: ReactNode; menu: ReactNode; typed: boolean; focus(): void } {
-  const paseo = usePaseo();
   const toast = useToast();
   const menu = useMenu(rootRef);
-  const readCard = useRpc(updateCardRpc);
-  const listComments = useRpc(listCommentsRpc);
+  const resumeBuild = useResumeBuild(boardId);
   const picker = useAgentPicker(card.project.projectRootPath);
-  const repo = card.repo.nameWithOwner;
   const [message, setMessage] = useUnsent(`continue ${card.key}`);
   const fieldRef = useRef<{ focus(): void } | null>(null);
   // The field may only be drawn by the press that asks for this.
   const [focused, setFocused] = useState(0);
   useEffect(() => void (focused && fieldRef.current?.focus()), [focused]);
   const go = useMutation({
-    mutationFn: async ({ agentId, config }: { agentId: string; config: AgentConfig }) => {
-      const extra = message.trim();
-      const agent = paseo.agents.ref(agentId);
-      try {
-        await agent.send(extra || "Go on where you stopped. If you were waiting for something, check whether it is there now.");
-        return agentId;
-      } catch (error) {
-        if (!/directory does not exist/i.test(errorMessage(error))) throw error;
-      }
-      const [latest, { comments }, lastAnswer] = await Promise.all([
-        readCard({ repo, boardId, number: card.number }),
-        listComments({ repo, number: card.number }),
-        // Worth having, but not worth failing for.
-        agent.timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true }).then(
-          ({ entries }) => {
-            const last = entries.map(({ item }) => item).findLast((item) => item.type === "assistant_message");
-            return last ? last.text.slice(-MAX_ANSWER) : null;
-          },
-          () => null,
-        ),
-      ]);
-      const prompt = [continuePrompt(latest, repo, pull, lastAnswer), extra].filter(Boolean).join("\n\n");
-      const id = await startAgent(paseo, { card: latest, comments: commentsForAgent(comments), project: card.project, config, prompt, goal: "build", branch: pull?.branch });
-      picker.remember();
-      return id;
-    },
+    mutationFn: ({ agentId, config }: { agentId: string; config: AgentConfig }) => resumeBuild(card, agentId, config, message.trim()),
     onSuccess: (id) => {
+      picker.remember();
       setMessage("");
       onStarted(id);
     },

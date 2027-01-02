@@ -55,7 +55,8 @@ export const ARCHIVED_LABEL = "kanban:archived";
 export function columnFor(issue: {
   state: string;
   labels: readonly string[];
-  hasOpenPullRequest?: boolean;
+  // Not a draft: that is still being worked on, so there its status decides.
+  hasReadyPullRequest?: boolean;
   // Status on the GitHub project: a name, null when unset, undefined when no project is used.
   status?: string | null;
   custom?: readonly CustomColumn[];
@@ -63,7 +64,7 @@ export function columnFor(issue: {
   if (issue.state.toUpperCase() === "CLOSED") return "done";
   // A pull request that will close the issue ("Closes #N") means it's in review,
   // whatever the labels say. Merging closes the issue, which makes it done.
-  if (issue.hasOpenPullRequest) return "in-review";
+  if (issue.hasReadyPullRequest) return "in-review";
   if (issue.status !== undefined) return issue.status === null ? "todo" : columnForStatus(issue.status, issue.custom);
   // Later columns win when an issue carries more than one kanban label.
   for (const column of [...COLUMNS].reverse()) {

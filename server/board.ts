@@ -102,7 +102,7 @@ function toCard(raw: RawIssue, fields: RawFields, boardId: string | null, custom
     column: columnFor({
       state: raw.state,
       labels: labelNames,
-      hasOpenPullRequest: raw.closedByPullRequestsReferences.nodes.some((pr) => pr.state === "OPEN"),
+      hasReadyPullRequest: raw.closedByPullRequestsReferences.nodes.some((pr) => pr.state === "OPEN" && !pr.isDraft),
       status: boardId ? status : undefined,
       custom,
     }),

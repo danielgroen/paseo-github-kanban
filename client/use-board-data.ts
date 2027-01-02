@@ -1,8 +1,9 @@
 import { usePaseo } from "@getpaseo/plugin/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { pickBoard } from "../shared/projects";
-import { useBoards, useGitHubBoards } from "./use-boards";
+import { useBuilding } from "./issue-chats";
+import { type BoardCard, useBoards, useGitHubBoards } from "./use-boards";
 import type { usePrefs } from "./use-prefs";
 
 // ponytail: one gh round trip per repo per refresh, so the board polls every
@@ -28,6 +29,26 @@ export function useBoardData({ prefs, ready }: Pick<ReturnType<typeof usePrefs>,
   // Undefined until it's known. It stays unknown when loading the projects
   // fails: falling back to labels would show the wrong columns.
   const boardId = ready && gitHubBoards.data ? pickBoard(gitHubBoards.data.boards, prefs.board) : undefined;
-  const boards = useBoards(projects.data ?? [], boardId, { refetchInterval: poll ? REFRESH : false, refetchOnWindowFocus: focus });
-  return { projects, gitHubBoards, boardId, boards };
+  const loaded = useBoards(projects.data ?? [], boardId, { refetchInterval: poll ? REFRESH : false, refetchOnWindowFocus: focus });
+
+  // A card a builder works on is in progress, also with a pull request that waits for review.
+  const building = useBuilding();
+  // Builds on their way, by the link of the issue: Paseo doesn't know those agents yet.
+  const [starting, setStarting] = useState<readonly string[]>([]);
+  const busy = (url: string) => building.has(url) || starting.includes(url);
+  const cards = loaded.cards.map((card): BoardCard =>
+    busy(card.url) && (card.column === "todo" || card.column === "in-review") ? { ...card, column: "in-progress", behind: card.column } : card,
+  );
+
+  // Once a builder stops, the issue may have changed or got a pull request.
+  const was = useRef(building);
+  const urls = [...building.keys()].sort().join();
+  useEffect(() => {
+    const stopped = loaded.cards.filter(({ url }) => was.current.has(url) && !building.has(url));
+    was.current = building;
+    if (!poll) return;
+    for (const root of new Set(stopped.map(({ project }) => project.projectRootPath))) void queryClient.invalidateQueries({ queryKey: ["board", root] });
+  }, [urls]);
+
+  return { projects, gitHubBoards, boardId, boards: { ...loaded, cards }, building, setStarting };
 }
