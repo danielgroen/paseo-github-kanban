@@ -19,6 +19,7 @@ import {
   TypeTag,
 } from "./controls";
 import { RightClick } from "./issue-menu";
+import { CardPull } from "./pull-request";
 import { RepoTag } from "./repo-icon";
 import { type BoardCard, cardRef, repoName } from "./use-boards";
 
@@ -167,6 +168,7 @@ function ListRow({
             <Text style={[muted, { flexShrink: 1 }]} numberOfLines={1}>
               {[shows("updated") && age, place].filter(Boolean).join(" · ")}
             </Text>
+            {shows("pull") ? <CardPull theme={theme} card={card} /> : null}
             {shows("tasks") ? <TaskProgress theme={theme} body={card.body} column={card.column} /> : null}
             {schedule ? <ScheduleBadge theme={theme} schedule={schedule} /> : null}
             {draft ? <DraftBadge theme={theme} draft={draft} /> : null}
@@ -195,6 +197,11 @@ function ListRow({
               @{card.assignees[0]}
               {card.assignees.length > 1 ? ` +${card.assignees.length - 1}` : ""}
             </Text>
+          ) : null}
+          {shows("pull") ? (
+            <View style={{ width: 16 }}>
+              <CardPull theme={theme} card={card} />
+            </View>
           ) : null}
           {shows("tasks") ? (
             <View style={{ width: 56 }}>

@@ -12,6 +12,7 @@ import type {
 } from "../shared/board";
 import { ARCHIVED_LABEL, type ColumnId, columnFor, KANBAN_LABELS, labelChanges, statusForColumn } from "../shared/columns";
 import { editFlags } from "../shared/edit";
+import { cardPull, type RawCardPull } from "../shared/pulls";
 import { openBoards, type RawProject } from "../shared/projects";
 import { setTask } from "../shared/tasks";
 import { gh, graphql } from "./gh";
@@ -37,8 +38,8 @@ type RawIssue = {
   assignees: Nodes<{ login: string }>;
   issueType: { name: string; color: string } | null;
   issueFieldValues: Nodes<{ name?: string; color?: string; field?: { name?: string } }>;
-  // Pull requests that will close this issue when merged.
-  closedByPullRequestsReferences: Nodes<{ state: string }>;
+  // Pull requests that will close this issue when merged, or did. GitHub leaves out the ones closed without merging.
+  closedByPullRequestsReferences: Nodes<RawCardPull>;
   // Only asked for when a GitHub project decides the columns.
   projectItems?: Nodes<{ id: string; project: { id: string }; fieldValueByName: { name?: string } | null }>;
 };
@@ -60,7 +61,9 @@ const issueFields = (boardId: string | null) => `
   issueFieldValues(first: 20) {
     nodes { ... on IssueFieldSingleSelectValue { name color field { ... on IssueFieldSingleSelect { name } } } }
   }
-  closedByPullRequestsReferences(first: 10, includeClosedPrs: false) { nodes { state } }
+  closedByPullRequestsReferences(first: 10, includeClosedPrs: false) {
+    nodes { state isDraft mergeable mergeStateStatus commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } }
+  }
   ${
     boardId
       ? `projectItems(first: 20, includeArchived: false) {
@@ -108,6 +111,7 @@ function toCard(raw: RawIssue, fields: RawFields, boardId: string | null): Card 
       : null,
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
+    pull: cardPull(raw.closedByPullRequestsReferences.nodes),
     canDelete: raw.viewerCanDelete,
   };
 }

@@ -1,78 +1,34 @@
 import { openExternalUrl, useRpc } from "@getpaseo/plugin/client";
-import { TextInput, useToast } from "@getpaseo/plugin/client/react-native";
 import { Markdown } from "@getpaseo/plugin/client/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Pressable, Text, View } from "react-native";
-import { addCommentRpc, listCommentsRpc } from "../shared/board";
+import { listCommentsRpc } from "../shared/board";
 import { type Comment, visibleText } from "../shared/comments";
 import { timeAgo } from "../shared/time";
-import { Button, errorMessage, inputStyle, type Theme } from "./controls";
-import { useUnsent } from "./start-agent";
+import { errorMessage, type Theme } from "./controls";
 import type { BoardCard } from "./use-boards";
 
-// What people wrote below the issue on GitHub. Writing one has its own button and field, so
-// that a message for the agent never ends up there by mistake.
+// What people wrote below the issue on GitHub. Nothing when nobody did.
 export function Comments({ theme, card }: { theme: Theme; card: BoardCard }) {
-  const toast = useToast();
-  const queryClient = useQueryClient();
   const listComments = useRpc(listCommentsRpc);
-  const addComment = useRpc(addCommentRpc);
-  const issue = { repo: card.repo.nameWithOwner, number: card.number };
-  const query = useQuery({ queryKey: ["comments", card.key], queryFn: () => listComments(issue), refetchInterval: 60_000 });
-  const [text, setText] = useUnsent(`comment ${card.key}`);
-  const [writing, setWriting] = useState(text !== "");
-  const add = useMutation({
-    mutationFn: () => addComment({ ...issue, body: text.trim() }),
-    onSuccess: async () => {
-      setText("");
-      setWriting(false);
-      await queryClient.invalidateQueries({ queryKey: ["comments", card.key] });
-    },
-    onError: (error) => toast.error(`Couldn't add the comment: ${errorMessage(error)}`),
+  const query = useQuery({
+    queryKey: ["comments", card.key],
+    queryFn: () => listComments({ repo: card.repo.nameWithOwner, number: card.number }),
+    refetchInterval: 60_000,
   });
   const comments = query.data?.comments ?? [];
+  if (query.isError && !query.data) {
+    return <Text style={{ color: theme.colors.statusDanger, fontSize: 13 }}>Couldn't load the comments on GitHub: {errorMessage(query.error)}</Text>;
+  }
+  if (comments.length === 0) return null;
   return (
     <View accessibilityLabel="Comments on GitHub" style={{ gap: 12, paddingTop: 16, borderTopWidth: 1, borderTopColor: theme.colors.border }}>
       <Text style={{ color: theme.colors.foreground, fontSize: 14, fontWeight: "600" }}>
-        Comments on GitHub {comments.length > 0 ? <Text style={{ color: theme.colors.foregroundMuted, fontWeight: "400" }}>{comments.length}</Text> : null}
+        Comments on GitHub <Text style={{ color: theme.colors.foregroundMuted, fontWeight: "400" }}>{comments.length}</Text>
       </Text>
-      {query.isError && !query.data ? <Text style={{ color: theme.colors.statusDanger, fontSize: 13 }}>Couldn't load the comments: {errorMessage(query.error)}</Text> : null}
       {comments.map((comment) => (
         <CommentCard key={comment.id} theme={theme} comment={comment} />
       ))}
-      {writing ? (
-        <View style={{ gap: 8 }}>
-          <TextInput
-            accessibilityLabel="Your comment"
-            value={text}
-            onChangeText={setText}
-            editable={!add.isPending}
-            multiline
-            autoFocus={text === ""}
-            placeholder="Everyone who can see the issue on GitHub reads this"
-            placeholderTextColor={theme.colors.foregroundMuted}
-            style={{ ...inputStyle(theme, true), minHeight: 90, lineHeight: 21 }}
-          />
-          <View style={{ flexDirection: "row", gap: 8 }}>
-            <Button theme={theme} label={add.isPending ? "Posting…" : "Post on GitHub"} icon="Check" primary disabled={add.isPending || !text.trim()} onPress={() => add.mutate()} />
-            <Button
-              theme={theme}
-              label="Cancel"
-              accessibilityLabel="Cancel the comment"
-              disabled={add.isPending}
-              onPress={() => {
-                setText("");
-                setWriting(false);
-              }}
-            />
-          </View>
-        </View>
-      ) : (
-        <View style={{ flexDirection: "row" }}>
-          <Button theme={theme} label="Add a comment" icon="MessageSquare" onPress={() => setWriting(true)} />
-        </View>
-      )}
     </View>
   );
 }

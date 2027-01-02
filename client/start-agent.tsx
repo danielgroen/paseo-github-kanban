@@ -353,7 +353,7 @@ export function useBuild({
   small: boolean;
   onStarted(agentId: string): void;
   onShow(): void;
-}): { button: ReactNode; options: ReactNode; menu: ReactNode; typed: boolean; openOptions(): void } {
+}): { button: ReactNode; options: ReactNode; menu: ReactNode; typed: boolean; open: boolean; openOptions(): void } {
   const paseo = usePaseo();
   const toast = useToast();
   const menu = useMenu(rootRef);
@@ -511,5 +511,5 @@ export function useBuild({
     ...agentChoices(picker),
     when: { options: [{ value: NOW, label: "Now" }, ...presets.map((p) => ({ value: p.at, label: p.label }))], selected: when, onSelect: setWhen },
   };
-  return { button, options, menu: choiceMenu(theme, menu, choices), typed: extra.trim() !== "", openOptions };
+  return { button, options, menu: choiceMenu(theme, menu, choices), typed: extra.trim() !== "", open: open || pending, openOptions };
 }

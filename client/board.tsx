@@ -35,6 +35,7 @@ import { DeleteIssue, RightClick, useIssueMenu } from "./issue-menu";
 import { ListView } from "./list-view";
 import { Menu, type MenuOption, useMenu } from "./menu";
 import { NewIssue } from "./new-issue";
+import { CardPull } from "./pull-request";
 import { RepoIcon } from "./repo-icon";
 import {
   type BoardCard,
@@ -786,6 +787,7 @@ function CardTile({
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 10, rowGap: 6 }}>
         {card.type && shows("type") ? <TypeTag type={card.type} size={14} /> : null}
         {card.priority && shows("priority") ? <PriorityTag priority={card.priority} /> : null}
+        {shows("pull") ? <CardPull theme={theme} card={card} /> : null}
         {shows("tasks") ? <TaskProgress theme={theme} body={card.body} column={card.column} /> : null}
         {(shows("labels") ? card.labels : []).map((label) => (
           <LabelPill key={label.name} theme={theme} name={label.name} color={label.color} />

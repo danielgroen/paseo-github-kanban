@@ -1,12 +1,11 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { archiveCard, listBoards, loadBoard, moveCard, updateCard } from "./server/board";
-import { addComment, listComments } from "./server/comments";
+import { listComments } from "./server/comments";
 import { createIssue, listDrafts } from "./server/drafts";
 import { addIssueTools, forgetAgent } from "./server/issue-tools";
 import { listPulls, mergePull } from "./server/pulls";
 import { cancelSchedule, createSchedule, deleteCard, listSchedules, rememberPaseo, runDueSchedules } from "./server/schedules";
 import {
-  addCommentRpc,
   archiveCardRpc,
   boardSettings,
   cancelScheduleRpc,
@@ -38,7 +37,6 @@ export default function contribute(server: PluginServerContext) {
   server.handle(archiveCardRpc, archiveCard);
   server.handle(deleteCardRpc, deleteCard);
   server.handle(listCommentsRpc, listComments);
-  server.handle(addCommentRpc, addComment);
   server.handle(listPullsRpc, listPulls);
   server.handle(mergePullRpc, mergePull);
   server.handle(createScheduleRpc, createSchedule);

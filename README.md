@@ -76,13 +76,15 @@ The three dots at the top have **Edit** for the title and description, **Open on
 
 On a phone a card is a screen of its own: Paseo's back button goes to the board. An edit you didn't save is still there when you return. Swipe between the tabs, or tap them. The title scrolls along with the description and then shows in the bar at the top.
 
-When a pull request will close the issue, the card view shows it with its checks. **Merge pull request** merges it, after a confirmation and with the merge method you last used in that repo. The button is off while GitHub wouldn't allow the merge, with the reason next to it. **View changes** opens the diff on GitHub.
+When a pull request will close the issue, a purple **Merge** button takes the place of the build button. It asks first, and uses the merge method you last used in that repo. While GitHub wouldn't allow the merge the button is off, with the reason below it. Once merged it is gray and says **Merged**. The checks are one line ("3/4 passed"); press it to see each job. **PR** among the fields opens the pull request on GitHub, and **Start another build** is under the three dots.
+
+On the board and in the list an icon shows the pull request: green when it's open, purple when it's merged, red when it can't be merged and gray for a draft. It is red for conflicts, a branch that is behind, or a required check or review that is missing. Hide it with **Pull request** under **View → Fields**.
 
 Escape closes the card, or the menu in front of it, and leaves a working agent alone. You can change the key in Paseo under **Settings → Shortcuts**. A message you didn't send is still there when you open the card again.
 
 ## Comments
 
-Below the description are the comments from GitHub, refreshed every minute while the card is open. **Add a comment** posts one on GitHub under your own account. It is apart from the message field, which only goes to the agent.
+If an issue has comments on GitHub, they are below the description, refreshed every minute while the card is open. You write one on GitHub itself.
 
 Agents get the comments too: when a chat or a build starts, and each time a chat reads the issue. Where a comment and the description differ, a builder follows the latest comment. A comment written during a build doesn't reach it. In a public repo anyone can comment, so agents only get comments from people with access to it; the card shows the others with a note.
 
@@ -99,6 +101,8 @@ Type in the field below the issue. The agent starts with your first message, not
 You stay on the issue while the agent works. The line above the field says what it's doing and then how its answer starts; **Show chat** opens the whole conversation in the **Chat** tab. A message you send while the agent is busy waits its turn.
 
 In the Chat tab you can start another chat with **+**, switch between them, or open one in Paseo itself. These chats stay in Paseo; they are not comments on GitHub.
+
+An archived chat stays in the card, marked **Archived**, and you can still read it. Your next message starts a new one. An archived build also still counts as a build.
 
 The agent runs in the project's own checkout, without a worktree, and can't change files: everything except reading files and updating this one issue is refused. If the issue changed since the agent last read it, its update is refused too and it has to read the issue again, so your own edits stay. Changing the issue needs an agent that accepts tools from Paseo plugins.
 

@@ -3,7 +3,7 @@ import { type AgentRef, useAgent, useAgents, usePaseo, useWorkspaces } from "@ge
 import { ScrollView } from "@getpaseo/plugin/client/react-native";
 import { AgentChat } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { type AgentGoal, GOAL_KEY, ISSUE_KEY, isIssueWorkspace } from "../shared/chats";
 import { firstLine } from "../shared/tasks";
@@ -13,22 +13,50 @@ import type { BoardCard } from "./use-boards";
 
 // Chats in Paseo that are already about this issue, the latest first. Anything that
 // isn't a discussion counts as building: also a chat you started on its branch yourself.
-export function useIssueChats(card: BoardCard, goal: AgentGoal, branches: readonly string[]): readonly AgentRef[] {
+export type IssueChatRef = {
+  id: string;
+  // Missing once it's archived: Paseo then no longer follows it.
+  live?: AgentRef;
+  archivedAt?: string | null;
+};
+export function useIssueChats(card: BoardCard, goal: AgentGoal, branches: readonly string[]): readonly IssueChatRef[] {
   const issue = { number: card.number, projectId: card.project.projectId, branches };
   const workspaces = useWorkspaces({ where: (workspace) => !workspace.archivingAt && isIssueWorkspace(workspace, issue) });
-  return useAgents({
+  const isGoal = (metadata: Record<string, unknown>) => (metadata[GOAL_KEY] === "discuss") === (goal === "discuss");
+  const live = useAgents({
     where: (agent) =>
       !agent.background &&
       !agent.parentAgentId &&
-      (agent.metadata[GOAL_KEY] === "discuss") === (goal === "discuss") &&
+      isGoal(agent.metadata) &&
       (agent.metadata[ISSUE_KEY] === card.url || workspaces.some((workspace) => workspace.key === agent.workspace.key)),
     orderBy: ["lastActivityAt", "desc"],
   });
+
+  // Archived ones too, or an issue would look as if nothing was ever built. Plugins can archive
+  // a chat by themselves, also while you look at it.
+  const paseo = usePaseo();
+  const ids = live.map((chat) => chat.id);
+  const { data: archived = [] } = useQuery({
+    queryKey: ["archived-chats", card.url, goal, ids.join()],
+    placeholderData: (previous: { id: string; archivedAt: string | null }[] | undefined) => previous,
+    // ponytail: looks at the 200 archived last; Paseo can't search on the issue itself.
+    queryFn: async () => {
+      const { entries } = await paseo.agents.list({ filter: { archivedOnly: true }, sort: [{ key: "archived_at", direction: "desc" }], page: { limit: 200 } });
+      return entries.flatMap(({ agent }) =>
+        agent.metadata?.[ISSUE_KEY] === card.url && !agent.background && isGoal(agent.metadata) ? [{ id: agent.id, archivedAt: agent.archivedAt ?? null }] : [],
+      );
+    },
+  });
+  const seen = useRef(new Set<string>());
+  for (const id of ids) seen.current.add(id);
+  // One that just left the list, before Paseo says it's archived.
+  const left = [...seen.current].filter((id) => !ids.includes(id) && !archived.some((chat) => chat.id === id));
+  return [...live.map((chat) => ({ id: chat.id, live: chat })), ...left.map((id) => ({ id })), ...archived.filter((chat) => !ids.includes(chat.id))];
 }
 
 // Which chat the card shows: the one you started or picked, otherwise the latest
 // when the card opened. It doesn't jump to another chat that gets a message.
-export function useShownChat(chats: readonly AgentRef[]) {
+export function useShownChat(chats: readonly IssueChatRef[]) {
   const [picked, pick] = useState<string | null>(null);
   // A chat you just started takes a moment to appear in the list.
   const listed = useRef(new Set<string>());
@@ -42,28 +70,33 @@ export function useShownChat(chats: readonly AgentRef[]) {
 // The conversation as Paseo shows it in a tab, with the other chats above it.
 export function IssueChat({
   theme,
-  card,
+  goal,
   agentId,
   chats,
   onPick,
   onOpen,
   onNew,
+  below,
 }: {
   theme: Theme;
-  card: BoardCard;
+  goal: AgentGoal;
   agentId: string;
-  chats: readonly AgentRef[];
+  chats: readonly IssueChatRef[];
   onPick(agentId: string): void;
   onOpen(agentId: string): void;
   // Missing where a new one isn't started from here.
   onNew?(): void;
+  // Under an archived chat, which takes no messages.
+  below?: ReactNode;
 }) {
+  const shown = chats.find((chat) => chat.id === agentId);
+  const archived = !!shown && !shown.live;
   return (
     <View accessibilityLabel="Chat about this issue" style={{ flex: 1, minHeight: 0 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 12, paddingVertical: 6 }}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={{ gap: 4 }}>
           {chats.map((chat) => (
-            <ChatTab key={chat.key} theme={theme} card={card} chat={chat} selected={chat.id === agentId} onPress={() => onPick(chat.id)} />
+            <ChatTab key={chat.id} theme={theme} goal={goal} chat={chat} selected={chat.id === agentId} onPress={() => onPick(chat.id)} />
           ))}
         </ScrollView>
         {onNew ? <IconButton theme={theme} icon="Plus" size={16} accessibilityLabel="Start a new chat" onPress={onNew} /> : null}
@@ -71,7 +104,7 @@ export function IssueChat({
       </View>
       {AgentChat ? (
         <View style={{ flex: 1, minHeight: 0 }}>
-          <Conversation key={agentId} agentId={agentId} />
+          <Conversation key={agentId} agentId={agentId} archived={archived} />
         </View>
       ) : (
         // An app older than this part of Paseo.
@@ -79,6 +112,7 @@ export function IssueChat({
           <Button theme={theme} label="Go to chat" icon="ArrowRight" primary onPress={() => onOpen(agentId)} />
         </View>
       )}
+      {archived ? below : null}
     </View>
   );
 }
@@ -163,20 +197,22 @@ export function SkeletonLines({ theme, widths }: { theme: Theme; widths: `${numb
   );
 }
 
-function Conversation({ agentId }: { agentId: string }) {
+function Conversation({ agentId, archived }: { agentId: string; archived: boolean }) {
   // Null for a moment after you start a chat.
   const agent = useAgent(agentId);
   // Paseo's full composer could switch a discussion out of reading only.
   const discussing = agent?.metadata[GOAL_KEY] === "discuss";
-  return <AgentChat agentId={agentId} composer={!agent ? false : discussing ? { controls: "none", placeholder: "Ask a question, or say what should change" } : undefined} />;
+  return <AgentChat agentId={agentId} composer={!agent || archived ? false : discussing ? { controls: "none", placeholder: "Ask a question, or say what should change" } : undefined} />;
 }
 
-function ChatTab({ theme, card, chat, selected, onPress }: { theme: Theme; card: BoardCard; chat: AgentRef; selected: boolean; onPress(): void }) {
-  const agent = useAgent(chat);
-  if (!agent) return null;
-  const [status, color] = statusOf(theme, agent);
-  const goal = agent.metadata[GOAL_KEY];
-  const title = goal === "discuss" ? "Chat" : goal === "build" ? "Build" : (agent.title ?? "Untitled chat");
+function ChatTab({ theme, goal, chat, selected, onPress }: { theme: Theme; goal: AgentGoal; chat: IssueChatRef; selected: boolean; onPress(): void }) {
+  const agent = useAgent(chat.live ?? "");
+  if (chat.live && !agent) return null;
+  const [status, color] = agent ? statusOf(theme, agent) : ["Archived", theme.colors.border];
+  // A chat you started on the branch yourself has a name of its own.
+  const title = goal === "discuss" ? "Chat" : !agent || agent.metadata[GOAL_KEY] === "build" ? "Build" : (agent.title ?? "Untitled chat");
+  const when = agent?.lastActivityAt ?? chat.archivedAt;
+  const age = when ? timeAgo(when) : null;
   return (
     <Pressable
       accessibilityRole="tab"
@@ -189,7 +225,7 @@ function ChatTab({ theme, card, chat, selected, onPress }: { theme: Theme; card:
       <Text style={{ maxWidth: 200, color: selected ? theme.colors.foreground : theme.colors.foregroundMuted, fontSize: 13, fontWeight: "500" }} numberOfLines={1}>
         {title}
       </Text>
-      <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>{selected ? `${status} · ${timeAgo(agent.lastActivityAt)}` : timeAgo(agent.lastActivityAt)}</Text>
+      <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>{[selected || !agent ? status : null, age].filter(Boolean).join(" · ")}</Text>
     </Pressable>
   );
 }

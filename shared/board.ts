@@ -28,6 +28,8 @@ export const cardSchema = z.object({
   priority: optionSchema.extend({ rank: z.number() }).nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
+  // The pull request that closes it.
+  pull: z.object({ state: z.enum(["open", "merged", "blocked", "draft"]) }).nullable(),
   // GitHub leaves deleting to a repo's admins.
   canDelete: z.boolean(),
 });
@@ -129,19 +131,12 @@ export const deleteCardRpc = defineRpc({
   output: z.object({}),
 });
 
-const issueRef = { repo: z.string(), number: z.number().int().positive() };
 export const listCommentsRpc = defineRpc({
   name: "comments.list",
-  input: z.object(issueRef),
+  input: z.object({ repo: z.string(), number: z.number().int().positive() }),
   output: z.object({
     comments: z.array(z.object({ id: z.string(), url: z.string(), author: z.string(), body: z.string(), createdAt: z.string(), trusted: z.boolean() })),
   }),
-});
-
-export const addCommentRpc = defineRpc({
-  name: "comments.add",
-  input: z.object({ ...issueRef, body: z.string().trim().min(1) }),
-  output: z.object({}),
 });
 
 // Hide a card: an open issue is closed as "not planned"; a done one gets the
@@ -162,9 +157,6 @@ const pullSchema = z.object({
   // GitHub's own words, read by mergeBlocker.
   mergeable: z.string(),
   mergeState: z.string(),
-  additions: z.number(),
-  deletions: z.number(),
-  changedFiles: z.number(),
   base: z.string(),
   branch: z.string(),
   head: z.string(),
