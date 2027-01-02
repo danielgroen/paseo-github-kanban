@@ -70,6 +70,7 @@ export function Menu({
   options,
   selected,
   multiple,
+  stay,
   onSelect,
   onClear,
   back,
@@ -81,6 +82,8 @@ export function Menu({
   selected: readonly string[];
   // Stays open so several values can be picked.
   multiple?: boolean;
+  // Stays open after a choice too, until you press beside it or Escape.
+  stay?: boolean;
   onSelect(value: string): void;
   onClear?(): void;
   // To the menu this one came from.
@@ -176,7 +179,7 @@ export function Menu({
                   accessibilityLabel={option.detail ? `${option.label}: ${option.detail}` : option.label}
                   onPress={() => {
                     onSelect(option.value);
-                    if (!multiple && !option.more) onClose();
+                    if (!multiple && !stay && !option.more) onClose();
                   }}
                   style={({ pressed }) => ({
                     flexDirection: "row",
@@ -213,10 +216,7 @@ export function Menu({
         {onClear && selected.length > 0 ? (
           <Pressable
             accessibilityRole="button"
-            onPress={() => {
-              onClear();
-              onClose();
-            }}
+            onPress={onClear}
             style={{ marginTop: 4, padding: 8, borderTopWidth: 1, borderTopColor: theme.colors.border }}
           >
             <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13 }}>Show all</Text>

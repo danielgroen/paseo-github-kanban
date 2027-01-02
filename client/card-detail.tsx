@@ -1,10 +1,10 @@
 import { openExternalUrl } from "@getpaseo/plugin/client";
-import { Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/react-native";
-import { type ReactNode, type RefObject, useContext, useRef, useState } from "react";
+import { copyText, Icon, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/react-native";
+import { type ReactNode, type RefObject, useContext, useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { type CardPatch, COLUMNS, type ColumnId, type DraftStatus, type Fields, type Schedule } from "../shared/board";
 import { timeAgo } from "../shared/time";
-import { Button, columnColor, DraftBadge, IconButton, inputStyle, LabelPill, PriorityTag, ScheduleBadge, Skeleton, TaskProgress, type Theme, Touch, TypeTag } from "./controls";
+import { Button, columnColor, DraftBadge, IconButton, inputStyle, LabelPill, PriorityTag, ScheduleBadge, Skeleton, type Theme, Touch, TypeTag } from "./controls";
 import { Comments } from "./comments";
 import { useEscape } from "./escape";
 import { MenuButton } from "./filter-bar";
@@ -16,7 +16,7 @@ import { Menu, type MenuOption, useMenu } from "./menu";
 import { Pager } from "./pager";
 import { PullIcon, usePullRequest, usePulls } from "./pull-request";
 import { RepoIcon, RepoTag } from "./repo-icon";
-import { useBuild, useChatField } from "./start-agent";
+import { useBuild, useChatField, useContinueBuild } from "./start-agent";
 import type { PaseoProject } from "./paseo-types";
 import { type BoardCard, repoName } from "./use-boards";
 
@@ -25,6 +25,7 @@ const FILL = { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 } as c
 // At its end, a swipe over the row doesn't go on to the next tab. Web only; the phone apps do so by themselves.
 const OWN_SWIPE = { overscrollBehaviorX: "contain" } as object;
 
+const SIDEBAR_PADDING = 20;
 // From this width the fields get their own column beside the description.
 const TWO_COLUMNS = 760;
 
@@ -154,11 +155,14 @@ export function CardDetail({
       onBuildStarted();
     },
   });
-  const pullRequest = usePullRequest({ theme, card, small: !wide });
+  const archivedBuild = build !== null && builds.some(({ id, live }) => id === build && !live);
+  const goToBuild = build && !done && tab !== "build" ? () => setTab("build") : undefined;
+  const pullRequest = usePullRequest({ theme, card, small: !wide, onMenu: (button) => menu.open("pull", button) });
+  const resume = useContinueBuild({ theme, card, boardId, rootRef, agentId: archivedBuild ? build : null, pull: pullRequest.pull?.merged ? null : pullRequest.pull, onStarted: pickBuild });
   // A build leads to a pull request, whose button then takes this place.
   const action = (!builder.open && pullRequest.button) || (done ? null : builder.button);
-  const keyboard = useKeyboardInset(rootRef, chatShown || tab === "build");
-  const typed = composer.typed || builder.typed;
+  const keyboard = useKeyboardInset(rootRef, chatShown || (tab === "build" && !archivedBuild));
+  const typed = composer.typed || builder.typed || resume.typed;
   const changed = !!draft && (draft.title.trim() !== draft.from.title || draft.body !== plainLines(draft.from.body));
   const stopEditing = () => {
     setDraft(null);
@@ -260,6 +264,14 @@ export function CardDetail({
         selected: [card.type?.name ?? ""],
         onSelect: (value) => value !== (card.type?.name ?? "") && onUpdate({ type: value || null }),
       },
+      pull: {
+        options: [
+          { value: "diff", label: "See diff", icon: <Icon name="FileDiff" size={14} color={theme.colors.foregroundMuted} /> },
+          ...(goToBuild ? [{ value: "build", label: "Continue build", icon: <Icon name="Hammer" size={14} color={theme.colors.foregroundMuted} /> }] : []),
+        ],
+        selected: [],
+        onSelect: (value) => (value === "build" ? goToBuild?.() : pullRequest.pull && void openExternalUrl(`${pullRequest.pull.url}/files`)),
+      },
       more: issueMenu(card, {
         onEdit: beingWritten
           ? undefined
@@ -339,7 +351,7 @@ export function CardDetail({
   );
 
   const buildPage = build ? (
-    <IssueChat theme={theme} goal="build" agentId={build} chats={builds} onPick={pickBuild} onOpen={onOpenAgent} />
+    <IssueChat theme={theme} goal="build" agentId={build} chats={builds} onPick={pickBuild} onOpen={onOpenAgent} below={done || builds.some(({ live }) => live) ? null : resume.field} />
   ) : null;
   const chatPage =
     chat && !another ? (
@@ -420,13 +432,13 @@ export function CardDetail({
       onPressOutside={() => !typed && leave()}
       onSize={setSize}
       overlay={
-        openMenu && menu.menu ? <Menu theme={theme} menu={menu.menu} {...openMenu} onClose={menu.close} /> : (composer.menu ?? builder.menu)
+        openMenu && menu.menu ? <Menu theme={theme} menu={menu.menu} {...openMenu} onClose={menu.close} /> : (composer.menu ?? builder.menu ?? resume.menu)
       }
     >
       {[...chats, ...builds].map(({ id, live }) => (live ? <TurnWatcher key={id} card={card} chat={live} /> : null))}
       {pullRequest.confirm}
       {typing ? null : (
-        <HeaderRow theme={theme} padding={padding}>
+        <HeaderRow theme={theme} padding={padding} end={wide ? SIDEBAR_PADDING : padding}>
           {/* On a phone it's in Paseo's own header. */}
           {compact ? null : <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13 }}>#{card.number}</Text>}
           {titleInBar ? (
@@ -436,17 +448,17 @@ export function CardDetail({
           ) : (
             <RepoTag theme={theme} project={card.project} name={repoName(card)} />
           )}
-          <TaskProgress theme={theme} body={card.body} column={card.column} />
+          <CopyLink theme={theme} url={card.url} />
           {writing ? <DraftBadge theme={theme} draft={writing} /> : null}
           {titleInBar ? null : <View style={{ flex: 1 }} />}
           {/* Archiving leaves the issue, and an edit with it. */}
           {!draft ? (
             <View ref={moreRef}>
-              <IconButton theme={theme} icon="Ellipsis" size={16} accessibilityLabel="More" onPress={() => menu.open("more", moreRef.current)} />
+              <IconButton theme={theme} icon="Ellipsis" size={compact ? HEADER_ICON.touch : HEADER_ICON.mouse} accessibilityLabel="More" onPress={() => menu.open("more", moreRef.current)} />
             </View>
           ) : null}
           {/* On a phone, Paseo's back button does this. */}
-          {compact ? null : <IconButton theme={theme} icon="X" size={16} accessibilityLabel="Close" onPress={leave} />}
+          {compact ? null : <IconButton theme={theme} icon="X" size={HEADER_ICON.mouse} accessibilityLabel="Close" onPress={leave} />}
         </HeaderRow>
       )}
       {wide ? (
@@ -472,7 +484,7 @@ export function CardDetail({
               </View>
             ) : null}
           </View>
-          <ScrollView style={SIDEBAR(theme)} contentContainerStyle={{ gap: 16, padding: 20 }}>
+          <ScrollView style={SIDEBAR(theme)} contentContainerStyle={{ gap: 16, padding: SIDEBAR_PADDING }}>
             {draft || !(action || pullRequest.checks) ? null : (
               <View style={{ gap: 10 }}>
                 {action}
@@ -523,10 +535,10 @@ export function PendingCard({ theme, compact, project, name, onClose }: { theme:
   const padding = compact ? 16 : 32;
   return (
     <CardWindow theme={theme} compact={compact} label="Creating the issue" onPressOutside={onClose} onSize={setSize}>
-      <HeaderRow theme={theme} padding={padding}>
+      <HeaderRow theme={theme} padding={padding} end={width >= TWO_COLUMNS ? SIDEBAR_PADDING : padding}>
         <RepoTag theme={theme} project={project} name={name} />
         <Text style={{ flex: 1, color: theme.colors.foregroundMuted, fontSize: 13 }}>Creating the issue…</Text>
-        {compact ? null : <IconButton theme={theme} icon="X" size={16} accessibilityLabel="Close" onPress={onClose} />}
+        {compact ? null : <IconButton theme={theme} icon="X" size={HEADER_ICON.mouse} accessibilityLabel="Close" onPress={onClose} />}
       </HeaderRow>
       <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
         <View style={{ flex: 1, minWidth: 0 }}>
@@ -604,15 +616,20 @@ function CardWindow({
   );
 }
 
-function HeaderRow({ theme, padding, children }: { theme: Theme; padding: number; children: ReactNode }) {
+// The two buttons at its end are a bit bigger than elsewhere, and their signs line up with what is below.
+const HEADER_ICON = { mouse: 20, touch: 24 };
+function HeaderRow({ theme, padding, end, children }: { theme: Theme; padding: number; end: number; children: ReactNode }) {
   const touch = useContext(Touch);
+  // The room a button has around its sign: its own, and what Lucide leaves free.
+  const inset = touch ? 13 : 9;
   return (
     <View
       style={{
         flexDirection: "row",
         alignItems: "center",
         gap: touch ? 8 : 10,
-        paddingHorizontal: padding,
+        paddingLeft: padding,
+        paddingRight: end - inset,
         // The buttons are taller there.
         paddingVertical: touch ? 2 : 12,
         minHeight: touch ? 48 : undefined,
@@ -622,6 +639,32 @@ function HeaderRow({ theme, padding, children }: { theme: Theme; padding: number
     >
       {children}
     </View>
+  );
+}
+
+// Copies the link to the issue on GitHub, and says so for a moment.
+function CopyLink({ theme, url }: { theme: Theme; url: string }) {
+  const toast = useToast();
+  const [copied, setCopied] = useState(0);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(0), 1_500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  return (
+    <IconButton
+      theme={theme}
+      icon="Link"
+      size={16}
+      label={copied ? "Copied" : undefined}
+      accessibilityLabel="Copy the link to the issue"
+      onPress={() =>
+        void copyText(url).then(
+          () => setCopied((times) => times + 1),
+          () => toast.error(`Couldn't copy the link: ${url}`),
+        )
+      }
+    />
   );
 }
 

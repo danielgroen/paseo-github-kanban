@@ -2,7 +2,7 @@ import { openExternalUrl, useRpc } from "@getpaseo/plugin/client";
 import { Icon, useToast } from "@getpaseo/plugin/client/react-native";
 import { Modal } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useContext, useState } from "react";
+import { type ReactNode, useContext, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { type Card, listPullsRpc, mergePullRpc, type Pull } from "../shared/board";
 import { type CheckState, checksSummary, mergeBlocker, type PullState, pullState } from "../shared/pulls";
@@ -25,7 +25,7 @@ const STATES: Record<PullState, { label: string; icon: string; color?: string }>
   open: { label: "Open pull request", icon: "GitPullRequest", color: OPEN_GREEN },
   merged: { label: "Merged pull request", icon: "GitMerge", color: MERGE_PURPLE },
   blocked: { label: "Pull request that can't be merged", icon: "GitPullRequest" },
-  draft: { label: "Draft pull request", icon: "GitPullRequestDraft" },
+  draft: { label: "Draft pull request", icon: "GitPullRequest" },
 };
 
 // The state of an issue's pull request in one icon, in GitHub's colours.
@@ -52,13 +52,20 @@ export function usePulls(card: BoardCard) {
 
 // The pull request that closes the issue: a button to merge it, its checks, and the window that
 // asks first. `button` is null without one, and then it's the place to start a build.
-export function usePullRequest({ theme, card, small }: { theme: Theme; card: BoardCard; small: boolean }): {
+export function usePullRequest({ theme, card, small, onMenu }: {
+  theme: Theme;
+  card: BoardCard;
+  small: boolean;
+  // The arrow beside the button.
+  onMenu(button: View | null): void;
+}): {
   button: ReactNode;
   checks: ReactNode;
   confirm: ReactNode;
   // The window is open, and Escape is for that.
   asking: boolean;
   pulls: { number: number; url: string; state: PullState }[];
+  pull: Pull | null;
 } {
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -92,6 +99,8 @@ export function usePullRequest({ theme, card, small }: { theme: Theme; card: Boa
   // Until the details are in, the board already knows there is one.
   const state = query.data ? (pull && stateOf(pull)) : card.pull?.state;
   const blocker = pull && !pull.merged ? mergeBlocker(pull) : null;
+  // The button itself says that it is a draft.
+  const reason = pull?.draft ? null : blocker;
   const summary = pull && !pull.merged ? checksSummary(pull.checks) : null;
   const asking = !!pull && !pull.merged && !blocker && confirming === pull.head;
   const close = () => !merge.isPending && setConfirming(null);
@@ -99,17 +108,20 @@ export function usePullRequest({ theme, card, small }: { theme: Theme; card: Boa
 
   return {
     asking,
+    pull: pull ?? null,
     pulls: shown.map((pull) => ({ number: pull.number, url: pull.url, state: stateOf(pull) })),
     button: !state ? null : state === "merged" ? (
-      <PullButton theme={theme} small={small} label="Merged" />
+      <PullButton theme={theme} small={small} label="Merged" onMenu={pull && onMenu} />
+    ) : state === "draft" ? (
+      <PullButton theme={theme} small={small} label="Draft" onMenu={pull && onMenu} />
     ) : (
-      <PullButton theme={theme} small={small} label={merge.isPending ? "Merging…" : "Merge"} onPress={pull ? () => setConfirming(pull.head) : undefined} disabled={!pull || !!blocker || merge.isPending} />
+      <PullButton theme={theme} small={small} label={merge.isPending ? "Merging…" : "Merge"} onPress={pull ? () => setConfirming(pull.head) : undefined} disabled={!pull || !!blocker || merge.isPending} onMenu={pull && onMenu} />
     ),
     checks:
       query.isError && !query.data && card.pull ? (
         <Text style={{ color: theme.colors.statusDanger, fontSize: 12 }}>Couldn't load the pull request: {errorMessage(query.error)}</Text>
-      ) : pull && !pull.merged && (pull.checks.length > 0 || blocker) ? (
-        <Checks theme={theme} pull={pull} blocker={blocker} />
+      ) : pull && !pull.merged && (pull.checks.length > 0 || reason) ? (
+        <Checks theme={theme} pull={pull} blocker={reason} />
       ) : null,
     confirm: (
       <Modal title={pull ? `Merge #${pull.number}?` : "Merge?"} open={asking} onOpenChange={(open) => !open && close()}>
@@ -141,29 +153,51 @@ export function usePullRequest({ theme, card, small }: { theme: Theme; card: Boa
 const stateOf = (pull: Pull) =>
   pullState({ merged: pull.merged, draft: pull.draft, mergeable: pull.mergeable, mergeState: pull.mergeState, checksRunning: pull.checks.some((check) => check.state === "running") });
 
-// The size of the build button, whose place it takes. Without `onPress`, gray: there is nothing left to do.
-function PullButton({ theme, small, label, disabled, onPress }: { theme: Theme; small: boolean; label: string; disabled?: boolean; onPress?(): void }) {
+// The size of the build button, whose place it takes, with an arrow for the menu. Without
+// `onPress`, gray: it is merged, or still a draft.
+function PullButton({ theme, small, label, disabled, onPress, onMenu }: {
+  theme: Theme;
+  small: boolean;
+  label: string;
+  disabled?: boolean;
+  onPress?(): void;
+  onMenu?(button: View | null): void;
+}) {
+  const ref = useRef<View>(null);
   const gray = !onPress && !disabled;
   const color = gray ? theme.colors.foregroundMuted : "#ffffff";
+  const backgroundColor = gray ? theme.colors.surface2 : MERGE_PURPLE;
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled: gray || !!disabled }}
-      disabled={gray || disabled}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        ...(small ? { minHeight: 40, paddingHorizontal: 14, gap: 6, borderRadius: 8 } : { paddingVertical: 13, gap: 8, borderRadius: 10 }),
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "center",
-        backgroundColor: gray ? theme.colors.surface2 : MERGE_PURPLE,
-        opacity: disabled ? 0.5 : pressed ? 0.8 : 1,
-      })}
-    >
-      <Icon name="GitMerge" size={small ? 14 : 16} color={color} />
-      <Text style={{ color, fontSize: small ? 13 : 15, fontWeight: "600" }}>{label}</Text>
-    </Pressable>
+    <View ref={ref} style={{ flexDirection: "row", gap: 1, borderRadius: small ? 8 : 10, overflow: "hidden" }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ disabled: gray || !!disabled }}
+        disabled={gray || disabled}
+        onPress={onPress}
+        style={({ pressed }) => ({
+          ...(small ? { minHeight: 40, paddingHorizontal: 12, gap: 6 } : { flex: 1, paddingVertical: 13, gap: 8 }),
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor,
+          opacity: disabled ? 0.5 : pressed ? 0.8 : 1,
+        })}
+      >
+        <Icon name="GitMerge" size={small ? 14 : 16} color={color} />
+        <Text style={{ color, fontSize: small ? 13 : 15, fontWeight: "600" }}>{label}</Text>
+      </Pressable>
+      {onMenu ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Pull request options"
+          onPress={() => onMenu(ref.current)}
+          style={({ pressed }) => ({ width: small ? 40 : 48, alignItems: "center", justifyContent: "center", backgroundColor, opacity: pressed ? 0.8 : 1 })}
+        >
+          <Icon name="ChevronDown" size={16} color={color} />
+        </Pressable>
+      ) : null}
+    </View>
   );
 }
 

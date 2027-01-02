@@ -21,13 +21,40 @@ const NOW = "now";
 
 export function buildPrompt(card: Card, repo: string): string {
   return `Work on GitHub issue #${card.number} in ${repo}: ${card.title}
-The issue is attached, with its comments from GitHub if there are any. Take those into account; where they differ from the description, the latest comment counts.
-
-If the issue has a task list, keep it up to date: tick off each item with ${CHECK_TOOL} as soon as it is done. Without that tool, change "- [ ]" to "- [x]" with gh and leave the rest of the issue as it is.
+${ISSUE_RULES}
 
 When you're done:
-Go through the task list once more. Tick off what is done. Leave the rest open, and say in the pull request what is open and why.
+${DONE_RULES}
 Commit your work and open a pull request whose description includes "Closes #${card.number}".`;
+}
+
+const ISSUE_RULES = `The issue is attached, with its comments from GitHub if there are any. Take those into account; where they differ from the description, the latest comment counts.
+
+If the issue has a task list, keep it up to date: tick off each item with ${CHECK_TOOL} as soon as it is done. Without that tool, change "- [ ]" to "- [x]" with gh and leave the rest of the issue as it is.`;
+const DONE_RULES = "Go through the task list once more. Tick off what is done. Leave the rest open, and say in the pull request what is open and why.";
+
+type PullRef = { number: number; branch: string; draft: boolean };
+
+// For a new agent that takes over from one whose chat can't be woken any more.
+function continuePrompt(card: Card, repo: string, pull: PullRef | null, lastAnswer: string | null): string {
+  return `Go on with GitHub issue #${card.number} in ${repo}: ${card.title}
+An earlier agent worked on it and stopped. ${
+    pull
+      ? `Its work is on this branch, in ${pull.draft ? "draft " : ""}pull request #${pull.number}. Read the pull request and its commits first, to see what is done and what is left.`
+      : "It left no pull request. Look whether there is a branch with its work before you start over."
+  }${lastAnswer ? `\n\nThe last thing it said:\n${lastAnswer.replace(/^/gm, "> ")}` : ""}
+
+If it was waiting for something, check whether that is there now. If not, say so and stop.
+
+${ISSUE_RULES}
+
+When you're done:
+${DONE_RULES}
+${
+  pull
+    ? `Commit and push to this branch. Update the description of pull request #${pull.number}${pull.draft ? ", and mark it as ready for review once nothing is in the way any more" : ""}.`
+    : `Commit your work and open a pull request whose description includes "Closes #${card.number}".`
+}`;
 }
 
 type Choice = { value: string; label: string };
@@ -328,6 +355,91 @@ export function useChatField({
     typed: message.trim() !== "",
   };
 }
+
+// Under an archived build: goes on with it. Your message wakes the chat itself while its worktree is
+// still there; otherwise a new agent takes over on the branch of the pull request.
+export function useContinueBuild({ theme, card, boardId, rootRef, agentId, pull, onStarted }: {
+  theme: Theme;
+  card: BoardCard;
+  boardId: string | null;
+  rootRef: RefObject<View | null>;
+  // The archived chat, or null when there is nothing to go on with.
+  agentId: string | null;
+  pull: PullRef | null;
+  onStarted(agentId: string): void;
+}): { field: ReactNode; menu: ReactNode; typed: boolean } {
+  const paseo = usePaseo();
+  const toast = useToast();
+  const menu = useMenu(rootRef);
+  const readCard = useRpc(updateCardRpc);
+  const listComments = useRpc(listCommentsRpc);
+  const picker = useAgentPicker(card.project.projectRootPath);
+  const repo = card.repo.nameWithOwner;
+  const [message, setMessage] = useUnsent(`continue ${card.key}`);
+  const go = useMutation({
+    mutationFn: async ({ agentId, config }: { agentId: string; config: AgentConfig }) => {
+      const extra = message.trim();
+      const agent = paseo.agents.ref(agentId);
+      try {
+        await agent.send(extra || "Go on where you stopped. If you were waiting for something, check whether it is there now.");
+        return agentId;
+      } catch (error) {
+        if (!/directory does not exist/i.test(errorMessage(error))) throw error;
+      }
+      const [latest, { comments }, lastAnswer] = await Promise.all([
+        readCard({ repo, boardId, number: card.number }),
+        listComments({ repo, number: card.number }),
+        // Worth having, but not worth failing for.
+        agent.timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true }).then(
+          ({ entries }) => {
+            const last = entries.map(({ item }) => item).findLast((item) => item.type === "assistant_message");
+            return last ? last.text.slice(-MAX_ANSWER) : null;
+          },
+          () => null,
+        ),
+      ]);
+      const prompt = [continuePrompt(latest, repo, pull, lastAnswer), extra].filter(Boolean).join("\n\n");
+      const id = await startAgent(paseo, { card: latest, comments: commentsForAgent(comments), project: card.project, config, prompt, goal: "build", branch: pull?.branch });
+      picker.remember();
+      return id;
+    },
+    onSuccess: (id) => {
+      setMessage("");
+      onStarted(id);
+    },
+    onError: (error) => toast.error(`Couldn't go on with the build: ${errorMessage(error)}`),
+  });
+  const off = !agentId || !picker.config || go.isPending;
+  return {
+    typed: message.trim() !== "",
+    menu: choiceMenu(theme, menu, agentChoices(picker)),
+    field: (
+      <View style={{ gap: 8, margin: 12, padding: 8, borderRadius: 14, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface1 }}>
+        <TextInput
+          accessibilityLabel="Message for the builder"
+          value={message}
+          onChangeText={setMessage}
+          editable={!go.isPending}
+          multiline
+          placeholder="Go on with this build. Anything to add? (optional)"
+          placeholderTextColor={theme.colors.foregroundMuted}
+          style={[
+            { height: Math.min(180, Math.max(48, 12 + 21 * message.split("\n").length)), padding: 6, color: theme.colors.foreground, fontSize: 15, lineHeight: 21, textAlignVertical: "top" },
+            isWeb ? ({ outlineStyle: "none" } as object) : null,
+          ]}
+        />
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+          <AgentButtons theme={theme} picker={picker} onOpen={menu.open} />
+          <View style={{ marginLeft: "auto" }}>
+            <Button theme={theme} label={go.isPending ? "Starting…" : "Continue"} accessibilityLabel="Continue this build" icon="Hammer" color={GREEN} disabled={off} onPress={() => agentId && picker.config && go.mutate({ agentId, config: picker.config })} />
+          </View>
+        </View>
+      </View>
+    ),
+  };
+}
+// Enough to say why it stopped.
+const MAX_ANSWER = 4_000;
 
 // The big green button. One press builds; the arrow beside it has the options.
 export function useBuild({
