@@ -2,7 +2,7 @@ import { openExternalUrl, type PluginScreenProps, usePaseo } from "@getpaseo/plu
 import { Icon, Modal, ScrollView, useToast } from "@getpaseo/plugin/client/react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Pressable, type ScrollView as Scroller, Text, View } from "react-native";
+import { type GestureResponderEvent, Pressable, type ScrollView as Scroller, Text, View } from "react-native";
 import { type BoardColumn, type CardPatch, type DraftStatus, type QueueItem, type Schedule } from "../shared/board";
 import { compareCards, type FilterId, matches, NO_FILTERS, SORTS, type SortId } from "../shared/filters";
 import { type FieldId, fieldsFor, toggleHidden } from "../shared/fields";
@@ -30,7 +30,7 @@ import {
   Touch,
   TypeTag,
 } from "./controls";
-import { type CardDrag, DragOverlay, Draggable, useCardDrag } from "./drag";
+import { type CardDrag, DragOverlay, Draggable, LONG_PRESS, useCardDrag } from "./drag";
 import { FILTER_IDS, filterMenu, filterOptions, MenuButton, ToolButton } from "./filter-bar";
 import { DeleteIssue, RightClick, useIssueMenu } from "./issue-menu";
 import { ListView } from "./list-view";
@@ -922,8 +922,8 @@ function Column({
                   open={card.key === openKey}
                   onPress={() => !drag.justDropped() && onOpen(card.key)}
                   onArchive={() => onArchive(card.key)}
-                  onLongPress={drag.arm ? () => drag.arm!(card.key) : undefined}
-                  onPressOut={drag.disarm}
+                  onLongPress={drag.arm ? (e) => drag.arm!(card.key, e) : undefined}
+                  onPressOut={() => drag.disarm(onMenu)}
                 />
               </RightClick>
             </Draggable>
@@ -967,7 +967,7 @@ function CardTile({
   // Its details are showing.
   open?: boolean;
   onPress?(): void;
-  onLongPress?(): void;
+  onLongPress?(e: GestureResponderEvent): void;
   onPressOut?(): void;
   onArchive?(): void;
 }) {
@@ -983,7 +983,7 @@ function CardTile({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${ref}: ${card.title}${fieldsLabel(card)}`}
-        accessibilityHint="Opens the card. Drag it to another column to move it."
+        accessibilityHint={`Opens the card. Drag it to another column to move it.${LONG_PRESS ? " Hold it for a menu." : ""}`}
         onPress={onPress}
         onLongPress={onLongPress}
         onPressOut={onPressOut}

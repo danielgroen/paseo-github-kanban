@@ -29,7 +29,9 @@ type Session = {
 const EDGE = 56;
 const SCROLL_STEP = 14;
 // Touch scrolls on drag, so there a long press lifts the card first.
-const LONG_PRESS = !isWeb || isTouchWeb;
+export const LONG_PRESS = !isWeb || isTouchWeb;
+// How far a finger or mouse moves before it drags.
+const SLOP = 6;
 
 export function measure(view: View | null | undefined): Promise<Rect | null> {
   return new Promise((resolve) => {
@@ -38,7 +40,7 @@ export function measure(view: View | null | undefined): Promise<Rect | null> {
   });
 }
 
-const pointOf = (e: GestureResponderEvent): Point => ({ x: e.nativeEvent.pageX, y: e.nativeEvent.pageY });
+export const pointOf = (e: GestureResponderEvent): Point => ({ x: e.nativeEvent.pageX, y: e.nativeEvent.pageY });
 const inside = (p: Point, r: Rect) => p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height;
 
 export type CardDrag = ReturnType<typeof useCardDrag>;
@@ -58,6 +60,7 @@ export function useCardDrag(onDrop: (card: BoardCard, column: string) => void, c
   const [hover, setHover] = useState<string | null>(null);
   // Lifted by a long press, and waiting for the finger to move.
   const [armed, setArmed] = useState<string | null>(null);
+  const armedAt = useRef<Point>({ x: 0, y: 0 });
   const latest = useRef({ onDrop, columnOf, armed });
   latest.current = { onDrop, columnOf, armed };
 
@@ -110,13 +113,28 @@ export function useCardDrag(onDrop: (card: BoardCard, column: string) => void, c
       if (view) targets.set(key, { column, tab, view });
       else targets.delete(key);
     },
-    arm: LONG_PRESS ? (key: string) => setArmed(key) : undefined,
-    disarm: () => setArmed(null),
+    arm: LONG_PRESS
+      ? (key: string, e: GestureResponderEvent) => {
+          armedAt.current = pointOf(e);
+          setArmed(key);
+        }
+      : undefined,
+    // The finger left the card. Without a drag it only held it, and then `onHold` hears where.
+    disarm(onHold: (key: string, at: Point) => void) {
+      const key = latest.current.armed;
+      if (key === null) return;
+      // A drag takes the press over, and may say so a moment later.
+      setTimeout(() => {
+        if (session.current) return;
+        setArmed(null);
+        if (Date.now() - endedAt.current > 300) onHold(key, armedAt.current);
+      }, 0);
+    },
     // Browsers can fire a click on the source card when a drag is released over it.
     justDropped: () => Date.now() - endedAt.current < 300,
     shouldStart(card: BoardCard, gesture: PanResponderGestureState) {
       if (session.current) return false;
-      return LONG_PRESS ? latest.current.armed === card.key : Math.hypot(gesture.dx, gesture.dy) > 6;
+      return (!LONG_PRESS || latest.current.armed === card.key) && Math.hypot(gesture.dx, gesture.dy) > SLOP;
     },
     async start(card: BoardCard, tile: View | null, e: GestureResponderEvent) {
       const s: Session = { card, pointer: pointOf(e), hover: null, targets: [], offset: null, viewport: null };

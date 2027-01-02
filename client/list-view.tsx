@@ -20,6 +20,7 @@ import {
   type Theme,
   TypeTag,
 } from "./controls";
+import { LONG_PRESS, pointOf } from "./drag";
 import { RightClick } from "./issue-menu";
 import { CardPull } from "./pull-request";
 import { QuickFilter, type QuickFilters } from "./quick-filter";
@@ -118,6 +119,7 @@ export function ListView({
                       first={index === 0}
                       open={card.key === openKey}
                       onPress={() => onOpen(card.key)}
+                      onMenu={(at) => onMenu(card.key, at)}
                       onArchive={() => onArchive(card.key)}
                     />
                   </RightClick>
@@ -145,6 +147,7 @@ function ListRow({
   first,
   open,
   onPress,
+  onMenu,
   onArchive,
 }: {
   theme: Theme;
@@ -159,6 +162,7 @@ function ListRow({
   first: boolean;
   open: boolean;
   onPress(): void;
+  onMenu(at: { x: number; y: number }): void;
   onArchive(): void;
 }) {
   const muted = { color: theme.colors.foregroundMuted, fontSize: 12 };
@@ -172,6 +176,8 @@ function ListRow({
       accessibilityRole="button"
       accessibilityLabel={`${ref}: ${card.title}${fieldsLabel(card)}, updated ${age === "now" ? "just now" : `${age} ago`}`}
       onPress={onPress}
+      // Nothing to drag here, so the menu doesn't wait until you let go.
+      onLongPress={LONG_PRESS ? (e) => onMenu(pointOf(e)) : undefined}
       style={({ pressed }) => ({
         flexDirection: "row",
         alignItems: "center",
