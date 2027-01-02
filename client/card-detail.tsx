@@ -157,7 +157,7 @@ export function CardDetail({
   });
   const archivedBuild = build !== null && builds.some(({ id, live }) => id === build && !live);
   const goToBuild = build && !done && tab !== "build" ? () => setTab("build") : undefined;
-  const pullRequest = usePullRequest({ theme, card, small: !wide, onMenu: (button) => menu.open("pull", button), onContinue: goToBuild });
+  const pullRequest = usePullRequest({ theme, card, small: !wide, onMenu: (button) => menu.open("pull", button) });
   const resume = useContinueBuild({ theme, card, boardId, rootRef, agentId: archivedBuild ? build : null, pull: pullRequest.pull?.merged ? null : pullRequest.pull, onStarted: pickBuild });
   // A build leads to a pull request, whose button then takes this place.
   const action = (!builder.open && pullRequest.button) || (done ? null : builder.button);
