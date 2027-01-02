@@ -1,5 +1,15 @@
 # Decisions
 
+## 2027-01-02: go on with a build until it is merged, then write a follow-up
+
+- A build that stopped halfway was a dead end once it was archived. Its chat is woken if the worktree is still there.
+  Otherwise a new agent takes over on the branch of the pull request, as Paseo lets no plugin restore a worktree.
+- Once merged, the issue is closed and the branch often gone. More work gets its own issue and pull request, so there is
+  no going on with that build, only a new issue that links to the old one.
+- The plugin adds the link and not the agent, so it is always there. The old issue and pull request go along with the
+  first message and don't end up in the new issue.
+- On a phone there is room for one button. Draft and Merged can't be pressed, so the next step takes their place.
+
 ## 2027-01-02: the pull request is a button and an icon, no longer a block
 
 - The block with title, sizes, every job and buttons took more room than the issue. What is left is what you act on: the
@@ -11,7 +21,6 @@
 
 - Plugins can archive a build by themselves after some days. Without it the card offered to start a build, as if there
   had never been one. Paseo doesn't keep archived chats in its lists, so the card asks for them.
-- They are for reading. Writing in one would bring back a chat whose worktree is gone.
 
 ## 2027-01-02: no comments are written from the card
 
