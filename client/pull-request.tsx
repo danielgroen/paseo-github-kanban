@@ -157,20 +157,22 @@ const stateOf = (pull: Pull) =>
 
 // The size of the build button, whose place it takes, with an arrow for the menu. Without
 // `onPress`, gray: it is merged, or still a draft.
-export function PullButton({ theme, small, label, icon = "GitMerge", color: fill = MERGE_PURPLE, disabled, onPress, onMenu }: {
+export function PullButton({ theme, small, label, icon = "GitMerge", color: fill = MERGE_PURPLE, plain, disabled, onPress, onMenu }: {
   theme: Theme;
   small: boolean;
   label: string;
   icon?: string;
   color?: string;
+  // Not what you'd usually press next.
+  plain?: boolean;
   disabled?: boolean;
   onPress?(): void;
   onMenu?(button: View | null): void;
 }) {
   const ref = useRef<View>(null);
   const gray = !onPress && !disabled;
-  const color = gray ? theme.colors.foregroundMuted : "#ffffff";
-  const backgroundColor = gray ? theme.colors.surface2 : fill;
+  const color = gray ? theme.colors.foregroundMuted : plain ? theme.colors.foreground : "#ffffff";
+  const backgroundColor = gray || plain ? theme.colors.surface2 : fill;
   return (
     <View ref={ref} style={{ flexDirection: "row", gap: 1, borderRadius: small ? 8 : 10, overflow: "hidden" }}>
       <Pressable

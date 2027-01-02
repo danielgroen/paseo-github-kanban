@@ -183,3 +183,13 @@ there made it jump back.
 - **Needs you** comes from the status of the workspace. The agent itself never says it waits for permission, though the SDK has a field for it.
 - **Starting…** is only known where you pressed the button. Builds the daemon starts go straight to **Building**.
 - An issue opens at **Build** only while its builder works. After that you more likely come for the issue or its pull request.
+
+## 2027-01-02: one Chat tab, and green means do
+
+Chat and Build were two tabs, and the green button led to the second once there was a build.
+
+- You talk to an agent about the issue. Whether that is a build is a detail, so it is a label on the chat, not a tab.
+- Only the tabs are merged. A chat still can't change files, and a build still has a worktree of its own.
+- A green button always does something. Where you are is for the tabs, and that an agent is at work is for a dot on one.
+- **Stop build** is gray: it is rarely what you want next.
+- Blue is at work and orange waits for you, on the card, the tab and the chats, as in Paseo's own sidebar.
