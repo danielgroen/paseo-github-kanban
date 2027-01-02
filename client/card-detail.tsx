@@ -25,6 +25,7 @@ const FILL = { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 } as c
 // At its end, a swipe over the row doesn't go on to the next tab. Web only; the phone apps do so by themselves.
 const OWN_SWIPE = { overscrollBehaviorX: "contain" } as object;
 
+const SIDEBAR_PADDING = 20;
 // From this width the fields get their own column beside the description.
 const TWO_COLUMNS = 760;
 
@@ -426,7 +427,7 @@ export function CardDetail({
       {[...chats, ...builds].map(({ id, live }) => (live ? <TurnWatcher key={id} card={card} chat={live} /> : null))}
       {pullRequest.confirm}
       {typing ? null : (
-        <HeaderRow theme={theme} padding={padding}>
+        <HeaderRow theme={theme} padding={padding} end={wide ? SIDEBAR_PADDING : padding}>
           {/* On a phone it's in Paseo's own header. */}
           {compact ? null : <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13 }}>#{card.number}</Text>}
           {titleInBar ? (
@@ -442,11 +443,11 @@ export function CardDetail({
           {/* Archiving leaves the issue, and an edit with it. */}
           {!draft ? (
             <View ref={moreRef}>
-              <IconButton theme={theme} icon="Ellipsis" size={16} accessibilityLabel="More" onPress={() => menu.open("more", moreRef.current)} />
+              <IconButton theme={theme} icon="Ellipsis" size={compact ? HEADER_ICON.touch : HEADER_ICON.mouse} accessibilityLabel="More" onPress={() => menu.open("more", moreRef.current)} />
             </View>
           ) : null}
           {/* On a phone, Paseo's back button does this. */}
-          {compact ? null : <IconButton theme={theme} icon="X" size={16} accessibilityLabel="Close" onPress={leave} />}
+          {compact ? null : <IconButton theme={theme} icon="X" size={HEADER_ICON.mouse} accessibilityLabel="Close" onPress={leave} />}
         </HeaderRow>
       )}
       {wide ? (
@@ -472,7 +473,7 @@ export function CardDetail({
               </View>
             ) : null}
           </View>
-          <ScrollView style={SIDEBAR(theme)} contentContainerStyle={{ gap: 16, padding: 20 }}>
+          <ScrollView style={SIDEBAR(theme)} contentContainerStyle={{ gap: 16, padding: SIDEBAR_PADDING }}>
             {draft || !(action || pullRequest.checks) ? null : (
               <View style={{ gap: 10 }}>
                 {action}
@@ -523,10 +524,10 @@ export function PendingCard({ theme, compact, project, name, onClose }: { theme:
   const padding = compact ? 16 : 32;
   return (
     <CardWindow theme={theme} compact={compact} label="Creating the issue" onPressOutside={onClose} onSize={setSize}>
-      <HeaderRow theme={theme} padding={padding}>
+      <HeaderRow theme={theme} padding={padding} end={width >= TWO_COLUMNS ? SIDEBAR_PADDING : padding}>
         <RepoTag theme={theme} project={project} name={name} />
         <Text style={{ flex: 1, color: theme.colors.foregroundMuted, fontSize: 13 }}>Creating the issue…</Text>
-        {compact ? null : <IconButton theme={theme} icon="X" size={16} accessibilityLabel="Close" onPress={onClose} />}
+        {compact ? null : <IconButton theme={theme} icon="X" size={HEADER_ICON.mouse} accessibilityLabel="Close" onPress={onClose} />}
       </HeaderRow>
       <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
         <View style={{ flex: 1, minWidth: 0 }}>
@@ -604,15 +605,20 @@ function CardWindow({
   );
 }
 
-function HeaderRow({ theme, padding, children }: { theme: Theme; padding: number; children: ReactNode }) {
+// The two buttons at its end are a bit bigger than elsewhere, and their signs line up with what is below.
+const HEADER_ICON = { mouse: 20, touch: 24 };
+function HeaderRow({ theme, padding, end, children }: { theme: Theme; padding: number; end: number; children: ReactNode }) {
   const touch = useContext(Touch);
+  // The room a button has around its sign: its own, and what Lucide leaves free.
+  const inset = touch ? 13 : 9;
   return (
     <View
       style={{
         flexDirection: "row",
         alignItems: "center",
         gap: touch ? 8 : 10,
-        paddingHorizontal: padding,
+        paddingLeft: padding,
+        paddingRight: end - inset,
         // The buttons are taller there.
         paddingVertical: touch ? 2 : 12,
         minHeight: touch ? 48 : undefined,

@@ -165,6 +165,9 @@ export function onRightClick(view: unknown, onClick: (at: { x: number; y: number
 // A phone's or tablet's browser: there a finger that moves scrolls.
 export const isTouchWeb = isWeb && !!page.matchMedia?.("(pointer: coarse)").matches;
 
+// Something that only shows while you point at it is out of reach elsewhere.
+export const canHover = isWeb && !isTouchWeb;
+
 // Keeps the browser from scrolling along with a card you drag.
 export function holdScroll(): () => void {
   if (!isTouchWeb) return () => {};

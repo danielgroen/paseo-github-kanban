@@ -40,7 +40,7 @@ In the card view, setting the status to **Done** closes the issue as completed. 
 
 **Delete issue** removes the issue and its comments from GitHub for good, after asking you. A scheduled build for it is cancelled; chats, branches and pull requests stay. GitHub only lets admins of a repo do this, so elsewhere the option isn't there.
 
-To clear out Done, use the archive button on a done card, or **Archive all** under the three dots in the Done column's heading.
+To clear out Done, point at a done card and use its archive button (on a phone it's always there), or **Archive all** under the three dots in the Done column's heading.
 
 The board refreshes every 5 minutes, when you come back to it and when you press refresh. The button beside that opens the same board on GitHub. On a phone both are under **View**. The number next to **Kanban** in the sidebar is how many issues are in review, whatever the board is filtered on. It refreshes every 5 minutes too, also while the board is closed.
 
@@ -60,7 +60,7 @@ In the browser and the desktop app you can also add images and text files: with 
 
 ## Filters and sorting
 
-Cards show their project's icon from Paseo (a coloured letter for a project without one), type, priority, labels and how far their task list is. **Filter** narrows the board down by project, type, priority and label; what is on shows above the board, each with a cross to take it off. **View** sorts by priority, last update, creation date or project, in either direction. Paseo remembers your choices. Done is sorted by last update when you sort by priority.
+Cards show their project's icon from Paseo (a coloured letter for a project without one), type, priority, labels and how far their task list is. **Filter** narrows the board down by project, type, priority and label; what is on shows above the board, each with a cross to take it off. **View** sorts by priority, last update, creation date or project, in either direction. Both menus stay open while you choose; press beside them or Escape to close them. Paseo remembers your choices. Done is sorted by last update when you sort by priority.
 
 **Type** is GitHub's issue type. **Priority** is the issue field with that name; its options are ranked in the order they have on GitHub.
 

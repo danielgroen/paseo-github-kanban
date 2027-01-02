@@ -335,7 +335,7 @@ export function IconButton({
         backgroundColor: pressed ? theme.colors.surface2 : "transparent",
       })}
     >
-      <Icon name={icon} size={big ? 20 : size} color={theme.colors.foregroundMuted} />
+      <Icon name={icon} size={big ? Math.max(20, size) : size} color={theme.colors.foregroundMuted} />
       {label ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>{label}</Text> : null}
     </Pressable>
   );

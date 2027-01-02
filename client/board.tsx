@@ -50,7 +50,7 @@ import {
 } from "./use-boards";
 import { useBoardData } from "./use-board-data";
 import { usePrefs } from "./use-prefs";
-import { goBack, isWeb } from "./web";
+import { canHover, goBack, isWeb } from "./web";
 
 // Narrower than this and a column scrolls out of view instead of squeezing its cards.
 const MIN_COLUMN_WIDTH = 300;
@@ -210,13 +210,13 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
     ? Math.max(0, boardWidth - PHONE_PADDING - COLUMN_GAP - PEEK)
     : Math.max(MIN_COLUMN_WIDTH, Math.floor((boardWidth - 2 * BOARD_PADDING - (COLUMNS.length - 1) * COLUMN_GAP) / COLUMNS.length));
   const step = columnWidth + COLUMN_GAP;
-  // Back from an issue, or turned on its side.
+  // Back from an issue or the list, or turned on its side.
   useEffect(() => {
     if (!compact || boardWidth === 0) return;
     drag.scrollerRef.current?.scrollTo({ x: lastColumn * step, animated: false });
     setInView(lastColumn);
     away.current = false;
-  }, [compact, boardWidth]);
+  }, [compact, boardWidth, view]);
 
   const card = boards.cards.find((c) => c.key === openCard);
   let body: React.ReactNode;
@@ -332,7 +332,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
   const refresh = () => !boards.fetching && void boards.refetch();
   const openOnGitHub = () => void openExternalUrl(boardUrl ?? "https://github.com/issues");
   const openMenu = menuContent();
-  function menuContent(): { options: MenuOption[]; selected: string[]; multiple?: boolean; onSelect(value: string): void; onClear?(): void; back?: { label: string; onPress(): void } } | null {
+  function menuContent(): { options: MenuOption[]; selected: string[]; multiple?: boolean; stay?: boolean; onSelect(value: string): void; onClear?(): void; back?: { label: string; onPress(): void } } | null {
     const id = menu.menu?.id;
     const filterId = FILTER_IDS.find((f) => f === id);
     if (id === "filter") {
@@ -362,6 +362,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
             : []),
         ],
         selected: [view, ...(sort.reverse ? ["reverse"] : [])],
+        stay: true,
         onSelect: (value) => {
           if (value === "board" || value === "list") updatePrefs({ view: value });
           else if (value === "reverse") updatePrefs({ sort: { ...sort, reverse: !sort.reverse } });
@@ -386,6 +387,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
         back: { label: "View", onPress: () => menu.go("view") },
         options: SORTS.map((s) => ({ value: s.id, label: s.label })),
         selected: [sort.by],
+        stay: true,
         onSelect: (value) => updatePrefs({ sort: { by: value as SortId, reverse: false } }),
       };
     }
@@ -751,54 +753,67 @@ function CardTile({
   onArchive?(): void;
 }) {
   const ref = cardRef(card);
+  const [hovered, setHovered] = useState(false);
+  const canArchive = !!onArchive && card.column === "done";
+  // With a mouse the archive button takes the place of the priority while you point at the card.
+  const showArchive = canArchive && (hovered || !canHover);
+  const showPriority = !!card.priority && shows("priority") && !(showArchive && canHover);
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${ref}: ${card.title}${fieldsLabel(card)}`}
-      accessibilityHint="Opens the card. Drag it to another column to move it."
-      onPress={onPress}
-      onLongPress={onLongPress}
-      onPressOut={onPressOut}
-      delayLongPress={250}
-      style={({ pressed }) => ({
-        gap: 6,
-        padding: 12,
-        borderRadius: 10,
-        borderWidth: 1,
-        borderColor: lifted || open ? theme.colors.accent : theme.colors.border,
-        backgroundColor: pressed || lifted ? theme.colors.surface2 : theme.colors.surface1,
-      })}
-    >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        {shows("project") ? <RepoIcon project={card.project} name={repoName(card)} size={20} /> : null}
-        <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }} numberOfLines={1} selectable={false}>
-          {shows("number") ? `#${card.number}` : ""}
-        </Text>
-        <View style={{ flex: 1 }} />
-        {schedule ? <ScheduleBadge theme={theme} schedule={schedule} /> : null}
-        {onArchive && card.column === "done" ? (
-          <IconButton theme={theme} icon="Archive" accessibilityLabel={`Archive ${ref}`} onPress={onArchive} />
-        ) : null}
-      </View>
-      <Text style={{ color: theme.colors.foreground, fontSize: 14, lineHeight: 20 }} numberOfLines={3} selectable={false}>
-        {card.title}
-      </Text>
-      {draft ? <DraftBadge theme={theme} draft={draft} /> : null}
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 10, rowGap: 6 }}>
-        {card.type && shows("type") ? <TypeTag type={card.type} size={14} /> : null}
-        {card.priority && shows("priority") ? <PriorityTag priority={card.priority} /> : null}
-        {shows("pull") ? <CardPull theme={theme} card={card} /> : null}
-        {shows("tasks") ? <TaskProgress theme={theme} body={card.body} column={card.column} /> : null}
-        {(shows("labels") ? card.labels : []).map((label) => (
-          <LabelPill key={label.name} theme={theme} name={label.name} color={label.color} />
-        ))}
-        {(shows("assignees") ? card.assignees : []).map((login) => (
-          <Text key={login} style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>
-            @{login}
+    // Not Pressable's own hover: that ends over the button inside it.
+    <View {...(canArchive && canHover ? ({ onMouseEnter: () => setHovered(true), onMouseLeave: () => setHovered(false) } as object) : {})}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${ref}: ${card.title}${fieldsLabel(card)}`}
+        accessibilityHint="Opens the card. Drag it to another column to move it."
+        onPress={onPress}
+        onLongPress={onLongPress}
+        onPressOut={onPressOut}
+        delayLongPress={250}
+        style={({ pressed }) => ({
+          gap: 6,
+          padding: 12,
+          borderRadius: 10,
+          borderWidth: 1,
+          borderColor: lifted || open ? theme.colors.accent : theme.colors.border,
+          backgroundColor: pressed || lifted ? theme.colors.surface2 : theme.colors.surface1,
+        })}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          {shows("project") ? <RepoIcon project={card.project} name={repoName(card)} size={20} /> : null}
+          <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }} numberOfLines={1} selectable={false}>
+            {shows("number") ? `#${card.number}` : ""}
           </Text>
-        ))}
-      </View>
-    </Pressable>
+          <View style={{ flex: 1 }} />
+          {schedule ? <ScheduleBadge theme={theme} schedule={schedule} /> : null}
+          {/* As tall as the button, so the card doesn't move. */}
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, height: 22 }}>
+            {showPriority ? <PriorityTag priority={card.priority!} /> : null}
+            {showArchive ? (
+              <View style={{ marginRight: -4 }}>
+                <IconButton theme={theme} icon="Archive" accessibilityLabel={`Archive ${ref}`} onPress={onArchive!} />
+              </View>
+            ) : null}
+          </View>
+        </View>
+        <Text style={{ color: theme.colors.foreground, fontSize: 14, lineHeight: 20 }} numberOfLines={3} selectable={false}>
+          {card.title}
+        </Text>
+        {draft ? <DraftBadge theme={theme} draft={draft} /> : null}
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 10, rowGap: 6 }}>
+          {card.type && shows("type") ? <TypeTag type={card.type} size={14} /> : null}
+          {shows("pull") ? <CardPull theme={theme} card={card} /> : null}
+          {shows("tasks") ? <TaskProgress theme={theme} body={card.body} column={card.column} /> : null}
+          {(shows("labels") ? card.labels : []).map((label) => (
+            <LabelPill key={label.name} theme={theme} name={label.name} color={label.color} />
+          ))}
+          {(shows("assignees") ? card.assignees : []).map((login) => (
+            <Text key={login} style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>
+              @{login}
+            </Text>
+          ))}
+        </View>
+      </Pressable>
+    </View>
   );
 }
 
