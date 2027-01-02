@@ -163,3 +163,16 @@ waits for review and what closes an issue.
 - Each project gets its own issue, and its own agent to write it up. One shared issue could not be built or closed per project.
 - A tap on a tile still goes on with that one project, as that is what you do most. Only the circle selects, until something is selected.
 - The issues are not linked to each other. Each is built, reviewed and closed by itself.
+
+## 2027-01-02: a card is in progress while an agent builds it
+
+An open pull request always meant In review. So an issue could not go back to In progress to be worked on, and dragging it
+there made it jump back.
+
+- A draft no longer counts as In review. It follows its status, as its builder isn't done.
+- While a builder is at work, the card shows in progress, whatever GitHub says. Only the app knows that, so GitHub's own
+  board shows the status. When the builder stops, the card goes back to where GitHub has it.
+- Dragging to In progress goes on with a build that stopped instead of starting a second one. It falls under the same setting.
+- Moving a card away from a builder at work always asks, without remembering: a slip would cost a running turn.
+- Plugins have no plain stop for an agent. Opening its chat again does it, and keeps what was said.
+- Run all leaves out issues with an open pull request, as a draft can now be in To do.

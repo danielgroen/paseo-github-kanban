@@ -1,72 +1,145 @@
-import { usePaseo } from "@getpaseo/plugin/client";
+import { type AgentRef, usePaseo } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/react-native";
+import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { GOAL_KEY, ISSUE_KEY } from "../shared/chats";
 import type { BoardColumn } from "../shared/columns";
 import type { AgentConfig } from "../shared/start-agent";
 import { Button, CheckBox, errorMessage, GREEN, type Theme } from "./controls";
 import { Dialog } from "./dialog";
 import { useMenu } from "./menu";
-import { AgentButtons, agentChoices, savedAgent, useAgentPicker, useStartBuild } from "./start-agent";
+import { AgentButtons, agentChoices, lastBuild, savedAgent, useAgentPicker, useResumeBuild, useStartBuild } from "./start-agent";
 import { type BoardCard, cardRef } from "./use-boards";
 import type { Prefs } from "./use-prefs";
 
-// Dragging an issue from To do to In progress says that work on it starts, so that can
-// start a builder too. Asks the first time, or every time, as you like.
-export function useDragBuild({ theme, boardId, prefs, updatePrefs, move }: {
+type Asking = { card: BoardCard; to: BoardColumn } & (
+  // `build` is the chat to go on with, `goesOn` that there is work to go on with at all.
+  { what: "start"; build: string | null; goesOn: boolean } | { what: "stop"; agents: readonly AgentRef[] }
+);
+
+const hasOpenPull = (card: BoardCard) => !!card.pull && card.pull.state !== "merged";
+
+// Dragging an issue to In progress says that work on it goes on, so that can start a builder
+// too, or wake the one that stopped. Asks the first time, or every time, as you like. Dragging
+// it away from a builder at work always asks.
+export function useDragBuild({ theme, boardId, prefs, updatePrefs, building, setStarting, move }: {
   theme: Theme;
   boardId: string | null;
   prefs: Prefs;
   updatePrefs(patch: Partial<Prefs>): void;
+  // The builders at work, by the link of their issue.
+  building: ReadonlyMap<string, readonly AgentRef[]>;
+  setStarting(change: (urls: readonly string[]) => readonly string[]): void;
   move(card: BoardCard, to: BoardColumn): void;
 }) {
   const paseo = usePaseo();
   const toast = useToast();
   const startBuild = useStartBuild(boardId);
-  const [asking, setAsking] = useState<{ card: BoardCard; to: BoardColumn } | null>(null);
-  const isBuilding = async (card: BoardCard) => {
-    const { entries } = await paseo.agents.list({ page: { limit: 200 } });
-    return entries.some(({ agent }) => agent.metadata?.[ISSUE_KEY] === card.url && agent.metadata[GOAL_KEY] === "build");
-  };
+  const resumeBuild = useResumeBuild(boardId);
+  const [asking, setAsking] = useState<Asking | null>(null);
 
-  const start = async (card: BoardCard, to: BoardColumn, config: () => Promise<AgentConfig> | AgentConfig) => {
+  const start = async ({ card, to, build, goesOn }: Extract<Asking, { what: "start" }>, config: () => Promise<AgentConfig> | AgentConfig) => {
+    const arrived = () => setStarting((urls) => urls.filter((url) => url !== card.url));
+    setStarting((urls) => [...urls, card.url]);
     move(card, to);
     try {
-      await startBuild(card, await config());
-      toast.show(`Started the build for ${cardRef(card)}.`);
+      if (goesOn) await resumeBuild(card, build, await config());
+      else await startBuild(card, await config());
+      toast.show(goesOn ? `Went on with the build for ${cardRef(card)}.` : `Started the build for ${cardRef(card)}.`);
+      // By then Paseo knows the agent is at work.
+      setTimeout(arrived, 3_000);
     } catch (error) {
-      toast.error(`Moved ${cardRef(card)}, but couldn't start the build: ${errorMessage(error)}`);
+      arrived();
+      toast.error(goesOn ? `Couldn't go on with the build for ${cardRef(card)}: ${errorMessage(error)}` : `Moved ${cardRef(card)}, but couldn't start the build: ${errorMessage(error)}`);
     }
   };
 
+  const stop = useMutation({
+    mutationFn: async ({ agents }: Extract<Asking, { what: "stop" }>) => {
+      // Plugins have no plain stop. This opens the chat again, which ends what it was doing and keeps what was said.
+      for (const agent of agents) await paseo.agents.ref(agent).reload();
+    },
+    onSuccess: (_result, { card, to }) => {
+      setAsking(null);
+      toast.show(`Stopped the build for ${cardRef(card)}.`);
+      move(card, to);
+    },
+    onError: (error) => toast.error(`Couldn't stop the build: ${errorMessage(error)}`),
+  });
+
   return {
+    asking: asking !== null,
+    // A card with a builder at work stays in progress until that stops, so this asks. Otherwise it just moves.
+    moveAway(card: BoardCard, to: BoardColumn) {
+      const agents = building.get(card.url);
+      if (agents && card.column === "in-progress" && to.role !== "in-progress") setAsking({ what: "stop", card, to, agents });
+      else move(card, to);
+    },
     // `busy`: it is still being written up, or has a start of its own planned.
     async drop(card: BoardCard, to: BoardColumn, busy: boolean) {
-      if (prefs.dragBuild === "never" || busy || (await isBuilding(card).catch(() => false))) return move(card, to);
-      if (prefs.dragBuild === "ask") return setAsking({ card, to });
-      void start(card, to, () => savedAgent(paseo, card.project.projectRootPath, prefs));
+      if (to.role !== "in-progress" || !(card.column === "todo" || card.column === "in-review")) return this.moveAway(card, to);
+      if (busy) return move(card, to);
+      // With a pull request that is ready it can't just move: without a builder it belongs in review.
+      const stays = card.column === "in-review" && hasOpenPull(card) && card.pull!.state !== "draft";
+      if (prefs.dragBuild === "never" && !stays) return move(card, to);
+      const build = await lastBuild(paseo, card.url).catch(() => null);
+      const plan = { what: "start" as const, card, to, build, goesOn: build !== null || hasOpenPull(card) };
+      if (prefs.dragBuild === "always") void start(plan, () => savedAgent(paseo, card.project.projectRootPath, prefs));
+      else setAsking(plan);
     },
-    dialog: asking ? (
-      <AskBuild
-        key={asking.card.key}
-        theme={theme}
-        card={asking.card}
-        to={asking.to.title}
-        // The card never left To do.
-        onClose={() => setAsking(null)}
-        onChoose={(config, remember) => {
-          setAsking(null);
-          if (remember) updatePrefs({ dragBuild: config ? "always" : "never" });
-          if (config) void start(asking.card, asking.to, () => config);
-          else move(asking.card, asking.to);
-        }}
-      />
-    ) : null,
+    dialog:
+      asking?.what === "start" ? (
+        <AskBuild
+          key={asking.card.key}
+          theme={theme}
+          card={asking.card}
+          to={asking.to.title}
+          goesOn={asking.goesOn}
+          hasChat={asking.build !== null}
+          onlyWithBuild={asking.card.column === "in-review" && hasOpenPull(asking.card) && asking.card.pull!.state !== "draft"}
+          // The card never left its column.
+          onClose={() => setAsking(null)}
+          onChoose={(config, remember) => {
+            setAsking(null);
+            if (remember) updatePrefs({ dragBuild: config ? "always" : "never" });
+            if (config) void start(asking, () => config);
+            else move(asking.card, asking.to);
+          }}
+        />
+      ) : asking ? (
+        <Dialog
+          theme={theme}
+          title="Stop the build?"
+          onClose={() => setAsking(null)}
+          footer={
+            <>
+              <Button theme={theme} label="Keep building" disabled={stop.isPending} onPress={() => setAsking(null)} />
+              <Button theme={theme} label={stop.isPending ? "Stopping…" : "Stop build"} icon="Square" primary disabled={stop.isPending} onPress={() => stop.mutate(asking)} />
+            </>
+          }
+        >
+          <Text style={{ color: theme.colors.foreground, fontSize: 14, lineHeight: 20 }}>
+            An agent is working on <Text style={{ fontWeight: "600" }}>{asking.card.title}</Text>. Until it stops, the card stays in progress.
+          </Text>
+          <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13, lineHeight: 19 }}>
+            {asking.to.role === "done" ? "Stopping it also closes the issue." : `Stopping it moves the card to ${asking.to.title}${asking.to.role === "todo" && asking.card.behind === "in-review" ? ", but as its pull request is open, it then shows in review" : ""}.`} The chat and the work so far stay, so you can go on later.
+          </Text>
+        </Dialog>
+      ) : null,
   };
 }
 
-function AskBuild({ theme, card, to, onClose, onChoose }: { theme: Theme; card: BoardCard; to: string; onClose(): void; onChoose(config: AgentConfig | null, remember: boolean): void }) {
+function AskBuild({ theme, card, to, goesOn, hasChat, onlyWithBuild, onClose, onChoose }: {
+  theme: Theme;
+  card: BoardCard;
+  to: string;
+  goesOn: boolean;
+  hasChat: boolean;
+  // It can't just move.
+  onlyWithBuild: boolean;
+  onClose(): void;
+  onChoose(config: AgentConfig | null, remember: boolean): void;
+}) {
   const rootRef = useRef<View>(null);
   const menu = useMenu(rootRef);
   const picker = useAgentPicker(card.project.projectRootPath);
@@ -74,17 +147,17 @@ function AskBuild({ theme, card, to, onClose, onChoose }: { theme: Theme; card: 
   return (
     <Dialog
       theme={theme}
-      title="Start the build too?"
+      title={goesOn ? "Continue the build?" : "Start the build too?"}
       rootRef={rootRef}
       menu={menu}
       menus={agentChoices(picker)}
       onClose={onClose}
       footer={
         <>
-          <Button theme={theme} label="Only move" onPress={() => onChoose(null, remember)} />
+          {onlyWithBuild ? <Button theme={theme} label="Cancel" onPress={onClose} /> : <Button theme={theme} label="Only move" onPress={() => onChoose(null, remember)} />}
           <Button
             theme={theme}
-            label="Start build"
+            label={goesOn ? "Continue build" : "Start build"}
             icon="Hammer"
             color={GREEN}
             disabled={!picker.config}
@@ -97,11 +170,14 @@ function AskBuild({ theme, card, to, onClose, onChoose }: { theme: Theme; card: 
       }
     >
       <Text style={{ color: theme.colors.foreground, fontSize: 14, lineHeight: 20 }}>
-        <Text style={{ fontWeight: "600" }}>{card.title}</Text> moves to {to}. An agent can start on it right away.
+        <Text style={{ fontWeight: "600" }}>{card.title}</Text> {onlyWithBuild ? "has an open pull request, so it is only in progress while an agent works on it." : `moves to ${to}.`}{" "}
+        {hasChat ? "The agent that built it can go on where it stopped." : goesOn ? "An agent can go on with the work in its pull request." : "An agent can start on it right away."}
       </Text>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-        <AgentButtons theme={theme} picker={picker} onOpen={menu.open} />
-      </View>
+      {hasChat ? null : (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+          <AgentButtons theme={theme} picker={picker} onOpen={menu.open} />
+        </View>
+      )}
       <Pressable
         accessibilityRole="checkbox"
         accessibilityState={{ checked: remember }}

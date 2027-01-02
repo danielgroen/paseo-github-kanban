@@ -7,8 +7,8 @@ test("columnFor derives the column from state and labels", () => {
   assert.equal(columnFor({ state: "OPEN", labels: ["bug", "kanban:in-progress"] }), "in-progress");
   assert.equal(columnFor({ state: "OPEN", labels: ["kanban:in-progress", "kanban:in-review"] }), "in-review");
   assert.equal(columnFor({ state: "CLOSED", labels: ["kanban:in-progress"] }), "done");
-  assert.equal(columnFor({ state: "OPEN", labels: ["kanban:in-progress"], hasOpenPullRequest: true }), "in-review");
-  assert.equal(columnFor({ state: "CLOSED", labels: [], hasOpenPullRequest: true }), "done");
+  assert.equal(columnFor({ state: "OPEN", labels: ["kanban:in-progress"], hasReadyPullRequest: true }), "in-review");
+  assert.equal(columnFor({ state: "CLOSED", labels: [], hasReadyPullRequest: true }), "done");
 });
 
 test("labelChanges swaps kanban labels and leaves others alone", () => {
@@ -27,7 +27,7 @@ test("a project's Status decides the column, except for closed issues and open p
   assert.equal(columnFor({ ...open, status: "Todo" }), "todo");
   assert.equal(columnFor({ ...open, status: null }), "todo");
   assert.equal(columnFor({ ...open, status: "In Progress" }), "in-progress");
-  assert.equal(columnFor({ ...open, status: "Todo", hasOpenPullRequest: true }), "in-review");
+  assert.equal(columnFor({ ...open, status: "Todo", hasReadyPullRequest: true }), "in-review");
   assert.equal(columnFor({ state: "CLOSED", labels: [], status: "Todo" }), "done");
 });
 
@@ -77,4 +77,10 @@ test("a board needs a place for new issues, builds and finished issues", () => {
   assert.equal(columnsProblem([column("todo"), column("in-progress"), column("done")]), null);
   assert.match(columnsProblem([column("todo"), column("done")])!, /In progress/);
   assert.match(columnsProblem([column("todo"), column("in-progress"), { ...column("done"), name: " " }])!, /name/);
+});
+
+test("a draft follows its status", () => {
+  const draft = { state: "OPEN", labels: [], hasReadyPullRequest: false };
+  assert.equal(columnFor({ ...draft, status: "In Progress" }), "in-progress");
+  assert.equal(columnFor({ ...draft, status: "In Review" }), "in-review");
 });
