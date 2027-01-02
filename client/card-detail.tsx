@@ -1,3 +1,4 @@
+import { openExternalUrl } from "@getpaseo/plugin/client";
 import { Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/react-native";
 import { type ReactNode, type RefObject, useContext, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -13,7 +14,7 @@ import { useIssueMenu } from "./issue-menu";
 import { useKeyboardInset } from "./keyboard";
 import { Menu, type MenuOption, useMenu } from "./menu";
 import { Pager } from "./pager";
-import { PullRequests, usePulls } from "./pull-request";
+import { PullIcon, usePullRequest, usePulls } from "./pull-request";
 import { RepoIcon, RepoTag } from "./repo-icon";
 import { useBuild, useChatField } from "./start-agent";
 import type { PaseoProject } from "./paseo-types";
@@ -119,7 +120,8 @@ export function CardDetail({
     setPicked(next);
   };
   const beingWritten = !!writing && !writing.error;
-  const chatShown = tab === "chat" && chat !== null && !another;
+  const archivedChat = chat !== null && chats.some(({ id, live }) => id === chat && !live);
+  const chatShown = tab === "chat" && chat !== null && !another && !archivedChat;
   const composer = useChatField({
     theme,
     compact,
@@ -129,7 +131,7 @@ export function CardDetail({
     active: !draft && !done && tab !== "build" && !chatShown,
     focus: tab === "chat",
     slim: !wide,
-    agentId: another ? null : chat,
+    agentId: another || archivedChat ? null : chat,
     waiting: beingWritten && chat === null,
     onShow: () => setTab("chat"),
     onStarted: (agentId) => {
@@ -152,6 +154,9 @@ export function CardDetail({
       onBuildStarted();
     },
   });
+  const pullRequest = usePullRequest({ theme, card, small: !wide });
+  // A build leads to a pull request, whose button then takes this place.
+  const action = (!builder.open && pullRequest.button) || (done ? null : builder.button);
   const keyboard = useKeyboardInset(rootRef, chatShown || tab === "build");
   const typed = composer.typed || builder.typed;
   const changed = !!draft && (draft.title.trim() !== draft.from.title || draft.body !== plainLines(draft.from.body));
@@ -165,7 +170,7 @@ export function CardDetail({
     else if (changed) setDiscarding(true);
     else stopEditing();
   };
-  useEscape(leave, !asking);
+  useEscape(leave, !asking && !pullRequest.asking);
   const saveDraft = () => {
     if (!draft) return;
     const body = draft.body === plainLines(draft.from.body) ? draft.from.body : draft.body;
@@ -262,8 +267,8 @@ export function CardDetail({
               setTab("details");
               setDraft(editOf(card));
             },
-        // Beside the tabs is no button once there is a Build tab.
-        onBuild: !wide && build && !done ? builder.openOptions : undefined,
+        // The button is gone once there is a pull request, and beside the tabs also with a Build tab.
+        onBuild: !done && (pullRequest.button || (!wide && build)) ? builder.openOptions : undefined,
         onArchive,
         onDelete,
       }),
@@ -277,6 +282,11 @@ export function CardDetail({
       <FieldRow theme={theme} label="Project" value={repoName(card)}>
         <RepoIcon project={card.project} name={repoName(card)} />
       </FieldRow>
+      {pullRequest.pulls.map(({ number, url, state }) => (
+        <FieldRow key={number} theme={theme} label="PR" value={`#${number}`} link onPress={() => void openExternalUrl(url)}>
+          <PullIcon theme={theme} state={state} />
+        </FieldRow>
+      ))}
       {board ? <FieldRow theme={theme} label="Board" value={board} /> : null}
       <FieldRow theme={theme} label="Updated" value={ago(card.updatedAt)} />
       <FieldRow theme={theme} label="Created" value={ago(card.createdAt)} />
@@ -329,14 +339,21 @@ export function CardDetail({
   );
 
   const buildPage = build ? (
-    <>
-      <PullRequests theme={theme} card={card} padding={12} />
-      <IssueChat theme={theme} card={card} agentId={build} chats={builds} onPick={pickBuild} onOpen={onOpenAgent} />
-    </>
+    <IssueChat theme={theme} goal="build" agentId={build} chats={builds} onPick={pickBuild} onOpen={onOpenAgent} />
   ) : null;
   const chatPage =
     chat && !another ? (
-      <IssueChat theme={theme} card={card} agentId={chat} chats={chats} onPick={pickChat} onOpen={onOpenAgent} onNew={done ? undefined : () => setAnother(true)} />
+      <IssueChat
+        theme={theme}
+        goal="discuss"
+        agentId={chat}
+        chats={chats}
+        onPick={pickChat}
+        onOpen={onOpenAgent}
+        onNew={done ? undefined : () => setAnother(true)}
+        // Starts a new chat.
+        below={done ? null : <View style={{ padding: 12 }}>{tab === "chat" ? composer.field : composer.folded}</View>}
+      />
     ) : beingWritten ? (
       // What you typed: the issue still holds it.
       <StartingChat theme={theme} text={card.body || card.title} />
@@ -378,7 +395,7 @@ export function CardDetail({
         <View onLayout={({ nativeEvent: { layout } }) => void (titleEnd.current = layout.y + layout.height)}>{title}</View>
         {fieldButtons}
         {done && schedule ? <ScheduleBadge theme={theme} schedule={schedule} long /> : null}
-        <PullRequests theme={theme} card={card} />
+        {pullRequest.checks}
         {body}
         {beingWritten ? null : <Comments theme={theme} card={card} />}
         <View style={{ gap: 2, paddingTop: 12, ...topLine }}>{facts}</View>
@@ -406,9 +423,8 @@ export function CardDetail({
         openMenu && menu.menu ? <Menu theme={theme} menu={menu.menu} {...openMenu} onClose={menu.close} /> : (composer.menu ?? builder.menu)
       }
     >
-      {[...chats, ...builds].map((ref) => (
-        <TurnWatcher key={ref.key} card={card} chat={ref} />
-      ))}
+      {[...chats, ...builds].map(({ id, live }) => (live ? <TurnWatcher key={id} card={card} chat={live} /> : null))}
+      {pullRequest.confirm}
       {typing ? null : (
         <HeaderRow theme={theme} padding={padding}>
           {/* On a phone it's in Paseo's own header. */}
@@ -441,7 +457,6 @@ export function CardDetail({
               <ScrollView key={card.key} style={{ flex: 1 }} contentContainerStyle={{ gap: 20, padding, paddingTop: 20, paddingBottom: 48 }}>
                 {editor ?? (
                   <>
-                    <PullRequests theme={theme} card={card} />
                     {body}
                     {beingWritten ? null : <Comments theme={theme} card={card} />}
                   </>
@@ -458,10 +473,11 @@ export function CardDetail({
             ) : null}
           </View>
           <ScrollView style={SIDEBAR(theme)} contentContainerStyle={{ gap: 16, padding: 20 }}>
-            {done || draft ? null : (
+            {draft || !(action || pullRequest.checks) ? null : (
               <View style={{ gap: 10 }}>
-                {builder.button}
-                {builder.options}
+                {action}
+                {done ? null : builder.options}
+                {pullRequest.checks}
               </View>
             )}
             {details}
@@ -476,7 +492,7 @@ export function CardDetail({
             </ScrollView>
           ) : (
             <>
-              <TabBar theme={theme} padding={padding} tabs={tabs} tab={tab} onChange={setTab} trailing={done ? null : builder.button} />
+              <TabBar theme={theme} padding={padding} tabs={tabs} tab={tab} onChange={setTab} trailing={action} />
               {done || !builder.options ? null : (
                 <ScrollView
                   style={{ flexGrow: 0, flexShrink: 1, borderBottomWidth: 1, borderBottomColor: theme.colors.border }}
@@ -663,12 +679,12 @@ function StatusDot({ theme, column }: { theme: Theme; column: ColumnId }) {
 }
 
 // One field: its name, and its value with an icon or labels in front. Pressing it opens a menu, if it can change.
-function FieldRow({ theme, label, value, children, onPress }: { theme: Theme; label: string; value?: string; children?: ReactNode; onPress?(row: View | null): void }) {
+function FieldRow({ theme, label, value, children, link, onPress }: { theme: Theme; label: string; value?: string; children?: ReactNode; link?: boolean; onPress?(row: View | null): void }) {
   const ref = useRef<View>(null);
   return (
     <Pressable
       ref={ref}
-      accessibilityRole={onPress ? "button" : undefined}
+      accessibilityRole={link ? "link" : onPress ? "button" : undefined}
       accessibilityLabel={onPress ? `${label}: ${value ?? "None"}` : undefined}
       disabled={!onPress}
       onPress={() => onPress?.(ref.current)}
@@ -694,7 +710,7 @@ function FieldRow({ theme, label, value, children, onPress }: { theme: Theme; la
           </Text>
         ) : null}
       </View>
-      {onPress ? <Icon name="ChevronDown" size={12} color={theme.colors.foregroundMuted} /> : null}
+      {onPress ? <Icon name={link ? "ExternalLink" : "ChevronDown"} size={12} color={theme.colors.foregroundMuted} /> : null}
     </Pressable>
   );
 }

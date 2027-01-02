@@ -198,8 +198,9 @@ const TYPE_TILES: Record<string, { svg: string }> = {
 const typeColor = (type: { name: string; color: string }) => TYPE_COLORS[type.name.toLowerCase()] ?? githubColor(type.color);
 
 // Priority and type are only icons, so rows and cards add this to their own label.
+const PULL_LABELS = { open: "pull request open", merged: "pull request merged", blocked: "pull request can't be merged", draft: "draft pull request" };
 export const fieldsLabel = (card: Card) =>
-  [card.priority && `${card.priority.name} priority`, card.type?.name].filter(Boolean).map((part) => `, ${part}`).join("");
+  [card.priority && `${card.priority.name} priority`, card.type?.name, card.pull && PULL_LABELS[card.pull.state]].filter(Boolean).map((part) => `, ${part}`).join("");
 
 export function PriorityTag({ priority }: { priority: { name: string; color: string } }) {
   return (

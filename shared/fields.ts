@@ -6,6 +6,7 @@ export const FIELDS = [
   { id: "number", label: "Issue number" },
   { id: "type", label: "Type" },
   { id: "priority", label: "Priority" },
+  { id: "pull", label: "Pull request" },
   { id: "tasks", label: "Task progress" },
   { id: "labels", label: "Labels" },
   { id: "assignees", label: "Assignees" },

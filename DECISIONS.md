@@ -1,5 +1,22 @@
 # Decisions
 
+## 2027-01-02: the pull request is a button and an icon, no longer a block
+
+- The block with title, sizes, every job and buttons took more room than the issue. What is left is what you act on: the
+  merge button where the build button was, one line of checks, and a link among the fields.
+- Merging asks first in Paseo's own window, like deleting.
+- Red on the board means somebody has to do something. Required checks that are still running don't, so that stays green.
+
+## 2027-01-02: archived chats stay in the card
+
+- Plugins can archive a build by themselves after some days. Without it the card offered to start a build, as if there
+  had never been one. Paseo doesn't keep archived chats in its lists, so the card asks for them.
+- They are for reading. Writing in one would bring back a chat whose worktree is gone.
+
+## 2027-01-02: no comments are written from the card
+
+- It wasn't needed, and without comments the card says nothing about them.
+
 ## 2027-01-02: one menu for an issue, with delete in it
 
 - Editing and opening on GitHub moved under the three dots, and a right click on the board or in the list has the same
@@ -12,8 +29,6 @@
 ## 2027-01-02: comments from GitHub are in the card, and agents read them
 
 - Comments are shown, not copied into the description, so it stays clear who said what.
-- Writing one has its own button and field. In one field with the agent's messages, something meant for the agent would
-  sooner or later be public.
 - Agents get them from the plugin with the issue, as what Paseo attaches has only the title and description.
 - On a public repo a stranger could steer an agent with a comment, so those are left out for agents. In a private repo
   everyone who can comment has access.

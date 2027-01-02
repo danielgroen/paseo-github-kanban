@@ -1,7 +1,7 @@
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
-import type { addCommentRpc, listCommentsRpc } from "../shared/board";
+import type { listCommentsRpc } from "../shared/board";
 import { commentsForAgent, isTrusted } from "../shared/comments";
-import { gh, graphql } from "./gh";
+import { graphql } from "./gh";
 
 type RawComment = {
   id: string;
@@ -40,11 +40,6 @@ export async function listComments({ repo, number }: RpcInput<typeof listComment
         trusted: isTrusted(authorAssociation, repository.isPrivate),
       })),
   };
-}
-
-export async function addComment({ repo, number, body }: RpcInput<typeof addCommentRpc>): Promise<RpcOutput<typeof addCommentRpc>> {
-  await gh(["issue", "comment", String(number), "--repo", repo, `--body=${body}`]);
-  return {};
 }
 
 // For where nobody is there to see an error: the agent is then told to look itself.
