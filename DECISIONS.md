@@ -145,3 +145,15 @@ Periodic work, such as updating packages, needed a hand-made issue in every proj
 - An issue is marked as started before its builder is. A crash then costs one build rather than starting it twice.
 - An issue that left To do by the time it has its turn is skipped: you were first.
 - A build doesn't wait for the pull request before it to be merged. That would stop the queue until you review.
+
+## 2027-01-02: your own columns are statuses on GitHub, each with one of four roles
+
+The board knew four columns, and everything it does hangs on them: where a new issue lands, when a builder starts, what
+waits for review and what closes an issue.
+
+- A column of your own is a status of the GitHub project. The plugin doesn't create or rename statuses: GitHub and the
+  board would have to be kept in step, and a mistake there loses the status of every issue.
+- Each column has a role, one of the old four. So all the code keeps working with roles, and only the drawing knows columns.
+- The choice is a setting per board. The daemon reads it too, for scheduled builds and the queue.
+- To do, In progress and Done have to exist. Without them new issues, builds or finished issues have nowhere to go.
+- Columns have no coloured dot any more. With your own columns the colour said nothing the name doesn't.
