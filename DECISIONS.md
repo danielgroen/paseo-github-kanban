@@ -157,3 +157,9 @@ waits for review and what closes an issue.
 - The choice is a setting per board. The daemon reads it too, for scheduled builds and the queue.
 - To do, In progress and Done have to exist. Without them new issues, builds or finished issues have nowhere to go.
 - Columns have no coloured dot any more. With your own columns the colour said nothing the name doesn't.
+
+## 2027-01-02: one idea for several projects becomes an issue in each
+
+- Each project gets its own issue, and its own agent to write it up. One shared issue could not be built or closed per project.
+- A tap on a tile still goes on with that one project, as that is what you do most. Only the circle selects, until something is selected.
+- The issues are not linked to each other. Each is built, reviewed and closed by itself.
