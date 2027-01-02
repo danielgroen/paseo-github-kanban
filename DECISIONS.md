@@ -135,3 +135,13 @@ Periodic work, such as updating packages, needed a hand-made issue in every proj
   31st comes back after February.
 - Builders start one after the other, as ten at once is too much for a small server. After two hours the next one starts
   anyway.
+
+## 2027-01-02: one queue for all builds that aren't started by hand
+
+**Run all** and planned issues both start many builds, and two queues would run side by side.
+
+- The queue is a file on the daemon and builds one issue at a time. What is being built is in it too, so after a restart
+  it waits for that builder instead of starting the next beside it.
+- An issue is marked as started before its builder is. A crash then costs one build rather than starting it twice.
+- An issue that left To do by the time it has its turn is skipped: you were first.
+- A build doesn't wait for the pull request before it to be merged. That would stop the queue until you review.
