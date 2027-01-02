@@ -9,10 +9,10 @@ import { type BoardCard, cardRef, useDeleteCard } from "./use-boards";
 import { onRightClick } from "./web";
 
 // What you can do with an issue, under the three dots of its card and the right mouse button
-// on the board. Without `onEdit` or `onBuild`, that option isn't there.
+// on the board. Without `build`, `onEdit` or `onBuild`, that option isn't there.
 export function useIssueMenu(theme: Theme) {
   const toast = useToast();
-  return (card: BoardCard, actions: { onEdit?(): void; onBuild?(): void; onArchive(): void; onDelete(): void }) => {
+  return (card: BoardCard, actions: { build?: { label: string; icon: string; run(): void }; onEdit?(): void; onBuild?(): void; onArchive(): void; onDelete(): void }) => {
     const option = (value: string, label: string, icon: string, more: Partial<MenuOption> = {}): MenuOption => ({
       value,
       label,
@@ -20,6 +20,7 @@ export function useIssueMenu(theme: Theme) {
       ...more,
     });
     const run: Record<string, (() => void) | undefined> = {
+      next: actions.build?.run,
       edit: actions.onEdit,
       github: () => void openExternalUrl(card.url),
       copy: () =>
@@ -33,8 +34,9 @@ export function useIssueMenu(theme: Theme) {
     };
     return {
       options: [
-        ...(actions.onEdit ? [option("edit", "Edit", "Pencil")] : []),
-        option("github", "Open on GitHub", "ExternalLink"),
+        ...(actions.build ? [option("next", actions.build.label, actions.build.icon)] : []),
+        ...(actions.onEdit ? [option("edit", "Edit", "Pencil", { line: !!actions.build })] : []),
+        option("github", "Open on GitHub", "ExternalLink", { line: !!actions.build && !actions.onEdit }),
         option("copy", "Copy link", "Link"),
         ...(actions.onBuild ? [option("build", "Start another build", "Hammer")] : []),
         option("archive", card.column === "done" ? "Archive" : "Archive as not planned", "Archive"),

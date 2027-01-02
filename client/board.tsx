@@ -1,6 +1,6 @@
-import { openExternalUrl, type PluginScreenProps } from "@getpaseo/plugin/client";
+import { openExternalUrl, type PluginScreenProps, usePaseo } from "@getpaseo/plugin/client";
 import { Icon, Modal, ScrollView, useToast } from "@getpaseo/plugin/client/react-native";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Pressable, type ScrollView as Scroller, Text, View } from "react-native";
 import { type BoardColumn, type CardPatch, type DraftStatus, type QueueItem, type Schedule } from "../shared/board";
@@ -37,7 +37,7 @@ import { ListView } from "./list-view";
 import { Menu, type MenuOption, useMenu } from "./menu";
 import { NewIssue } from "./new-issue";
 import { BoardSettingsDialog } from "./board-settings";
-import { useDragBuild } from "./drag-build";
+import { hasOpenPull, useDragBuild } from "./drag-build";
 import { PlanEditor } from "./plan-editor";
 import { PLANNED, PlannedColumn, PlannedList } from "./plans";
 import { CardPull } from "./pull-request";
@@ -52,9 +52,11 @@ import {
   useDrafts,
   useMoveCard,
   usePutCard,
+  useScheduleActions,
   useSchedules,
   useUpdateCard,
 } from "./use-boards";
+import { lastBuild } from "./start-agent";
 import { useBoardData } from "./use-board-data";
 import { planMatches, usePlans } from "./use-plans";
 import { usePrefs } from "./use-prefs";
@@ -94,12 +96,13 @@ export function BoardSurface(props: PluginScreenProps) {
 
 function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginScreenProps) {
   const toast = useToast();
+  const paseo = usePaseo();
   const { prefs, ready: prefsReady, update: updatePrefs, saveNow: savePrefs } = usePrefs();
   const { view, sort, filters, hidden } = prefs;
   const queryClient = useQueryClient();
   const shows = (field: FieldId) => !hidden.includes(field);
 
-  const { projects, gitHubBoards, boardId, boards, building, setStarting } = useBoardData({ prefs, ready: prefsReady }, { poll: true, focus: true });
+  const { projects, gitHubBoards, boardId, boards, building, starting, setStarting } = useBoardData({ prefs, ready: prefsReady }, { poll: true, focus: true });
   const projectBoards = gitHubBoards.data?.boards ?? [];
   const boardUrl = projectBoards.find((b) => b.id === boardId)?.url;
   // Save the automatic choice, or a second project would send you back to labels.
@@ -108,6 +111,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
   }, [prefsReady, boardId, prefs.board]);
 
   const schedules = useSchedules();
+  const scheduleActions = useScheduleActions((error) => toast.error(`Couldn't cancel the planned start: ${errorMessage(error)}`));
   const columns = useMemo(() => boardColumns(prefs.columns[boardId ?? LABELS]), [prefs.columns, boardId]);
   const places = columns.length + 1;
   const placeOf = (card: BoardCard) => columnOf(columns, card).id;
@@ -187,6 +191,28 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
   const issueMenu = useIssueMenu(theme);
   const openIssueMenu = (key: string, at: { x: number; y: number }) => menu.openAt(ISSUE_MENU + key, at);
   const menuKey = menu.menu?.id.startsWith(ISSUE_MENU) ? menu.menu.id.slice(ISSUE_MENU.length) : null;
+  // Whether the issue with its menu open was built before. An archived build is only found by looking.
+  const menuCard = menuKey === null ? undefined : boards.cards.find((c) => c.key === menuKey);
+  const built = useQuery({ queryKey: ["last-build", menuCard?.url], queryFn: () => lastBuild(paseo, menuCard!.url), enabled: !!menuCard, staleTime: 0 });
+  // What comes next for the build of an issue, if anything.
+  const buildAction = (card: BoardCard) => {
+    const draft = drafts.get(card.key);
+    if (card.column === "done" || card.pull?.state === "merged" || (draft && !draft.error)) return undefined;
+    if (building.has(card.url)) {
+      const back = (card.behind === "in-review" && mainColumn(columns, "in-review")) || mainColumn(columns, "todo")!;
+      return { label: "Stop build", icon: "Square", run: () => dragBuild.moveAway(card, back) };
+    }
+    if (starting.includes(card.url)) return undefined;
+    return {
+      label: built.data || hasOpenPull(card) ? "Continue build" : "Start build",
+      icon: "Hammer",
+      run: async () => {
+        const schedule = schedules.get(card.key);
+        // Or a second build would start later.
+        if ((await dragBuild.run(card, mainColumn(columns, "in-progress")!)) && schedule) scheduleActions.cancel.mutate(schedule);
+      },
+    };
+  };
   const [boardWidth, setBoardWidth] = useState(0);
 
   const cards = useMemo(() => boards.cards.filter((card) => card.onBoard), [boards.cards]);
@@ -546,6 +572,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
     if (target) {
       const draft = drafts.get(target.key);
       return issueMenu(target, {
+        build: buildAction(target),
         // While an agent writes it up, the two would undo each other.
         onEdit:
           draft && !draft.error

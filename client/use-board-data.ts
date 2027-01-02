@@ -50,5 +50,5 @@ export function useBoardData({ prefs, ready }: Pick<ReturnType<typeof usePrefs>,
     for (const root of new Set(stopped.map(({ project }) => project.projectRootPath))) void queryClient.invalidateQueries({ queryKey: ["board", root] });
   }, [urls]);
 
-  return { projects, gitHubBoards, boardId, boards: { ...loaded, cards }, building, setStarting };
+  return { projects, gitHubBoards, boardId, boards: { ...loaded, cards }, building, starting, setStarting };
 }
