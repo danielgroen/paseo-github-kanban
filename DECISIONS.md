@@ -121,3 +121,17 @@ agent never asks anything up front: its questions go in the issue.
 - "Create and start agent" is gone: start building from the card.
 - Images go to the agent only, as GitHub has no API to upload them to an issue.
 - Progress is kept in memory. After a restart the issue simply stays as it was typed.
+
+## 2027-01-02: planned issues live on the daemon, and one plan covers many projects
+
+Periodic work, such as updating packages, needed a hand-made issue in every project.
+
+- Plans are in a file on the daemon, next to the scheduled builds. GitHub has no repeating issues, and a workflow in
+  every repo would be a setup step in every repo.
+- A plan is one card, left of To do. The board still opens at To do, as you rarely need the plans.
+- A form instead of a chat: the text is the same for every project, so there is no code to read.
+- A project is taken off the list before its issue is created. A crash then costs one issue rather than making two.
+- The time is kept as a wall clock with a time zone, counted from the first time. So 9:00 survives summer time, and the
+  31st comes back after February.
+- Builders start one after the other, as ten at once is too much for a small server. After two hours the next one starts
+  anyway.
