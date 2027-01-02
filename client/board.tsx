@@ -196,13 +196,14 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
   // Whether the issue with its menu open was built before. An archived build is only found by looking.
   const menuCard = menuKey === null ? undefined : boards.cards.find((c) => c.key === menuKey);
   const built = useQuery({ queryKey: ["last-build", menuCard?.url], queryFn: () => lastBuild(paseo, menuCard!.url), enabled: !!menuCard, staleTime: 0 });
+  const stopBuild = (card: BoardCard) =>
+    dragBuild.moveAway(card, (card.behind === "in-review" && mainColumn(columns, "in-review")) || mainColumn(columns, "todo")!);
   // What comes next for the build of an issue, if anything.
   const buildAction = (card: BoardCard) => {
     const draft = drafts.get(card.key);
     if (card.column === "done" || card.pull?.state === "merged" || (draft && !draft.error)) return undefined;
     if (building.has(card.url)) {
-      const back = (card.behind === "in-review" && mainColumn(columns, "in-review")) || mainColumn(columns, "todo")!;
-      return { label: "Stop build", icon: "Square", run: () => dragBuild.moveAway(card, back) };
+      return { label: "Stop build", icon: "Square", run: () => stopBuild(card) };
     }
     if (starting.includes(card.url)) return undefined;
     return {
@@ -786,6 +787,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
           }}
           working={building.has(card.url)}
           whileStarting={(start) => whileStarting(card.url, start)}
+          onStopBuild={() => stopBuild(card)}
           onBuildStarted={() => {
             // Shown in progress already, but that ends with the builder. Its status stays.
             const inProgress = boardId && card.status !== null ? columnForStatus(card.status, prefs.columns[boardId]) === "in-progress" : (card.behind ?? card.column) === "in-progress";

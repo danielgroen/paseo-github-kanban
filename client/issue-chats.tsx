@@ -8,61 +8,73 @@ import { Pressable, Text, View } from "react-native";
 import { type AgentGoal, GOAL_KEY, ISSUE_KEY, isIssueWorkspace } from "../shared/chats";
 import { firstLine } from "../shared/tasks";
 import { timeAgo } from "../shared/time";
-import { Button, IconButton, Skeleton, type Theme } from "./controls";
+import { BLUE, Button, IconButton, Skeleton, type Theme } from "./controls";
 import type { BoardCard } from "./use-boards";
 
 // Chats in Paseo that are already about this issue, the latest first. Anything that
 // isn't a discussion counts as building: also a chat you started on its branch yourself.
 export type IssueChatRef = {
   id: string;
+  goal: AgentGoal;
   // Missing once it's archived: Paseo then no longer follows it.
   live?: AgentRef;
+  working?: boolean;
+  // It can't go on before you answer.
+  asking?: boolean;
   archivedAt?: string | null;
 };
-export function useIssueChats(card: BoardCard, goal: AgentGoal, branches: readonly string[]): readonly IssueChatRef[] {
+const goalOf = (metadata: Record<string, unknown> | undefined): AgentGoal => (metadata?.[GOAL_KEY] === "discuss" ? "discuss" : "build");
+
+export function useIssueChats(card: BoardCard, branches: readonly string[]): readonly IssueChatRef[] {
   const issue = { number: card.number, projectId: card.project.projectId, branches };
   const workspaces = useWorkspaces({ where: (workspace) => !workspace.archivingAt && isIssueWorkspace(workspace, issue) });
-  const isGoal = (metadata: Record<string, unknown>) => (metadata[GOAL_KEY] === "discuss") === (goal === "discuss");
-  const live = useAgents({
-    where: (agent) =>
-      !agent.background &&
-      !agent.parentAgentId &&
-      isGoal(agent.metadata) &&
-      (agent.metadata[ISSUE_KEY] === card.url || workspaces.some((workspace) => workspace.key === agent.workspace.key)),
-    orderBy: ["lastActivityAt", "desc"],
-  });
+  const isOurs = (agent: AgentState) =>
+    !agent.background && !agent.parentAgentId && (agent.metadata[ISSUE_KEY] === card.url || workspaces.some((workspace) => workspace.key === agent.workspace.key));
+  const live = useAgents({ where: isOurs, orderBy: ["lastActivityAt", "desc"] });
+  const discussions = useAgents({ where: (agent) => isOurs(agent) && goalOf(agent.metadata) === "discuss" });
+  const working = useAgents({ where: (agent) => isOurs(agent) && isWorking(agent) });
+  const isAsking = useIsAsking();
+  const asking = useAgents({ where: (agent) => isOurs(agent) && isAsking(agent) });
+  const has = (agents: readonly AgentRef[], id: string) => agents.some((agent) => agent.id === id);
 
   // Archived ones too, or an issue would look as if nothing was ever built. Plugins can archive
   // a chat by themselves, also while you look at it.
   const paseo = usePaseo();
   const ids = live.map((chat) => chat.id);
   const { data: archived = [] } = useQuery({
-    queryKey: ["archived-chats", card.url, goal, ids.join()],
-    placeholderData: (previous: { id: string; archivedAt: string | null }[] | undefined) => previous,
+    queryKey: ["archived-chats", card.url, ids.join()],
+    placeholderData: (previous: IssueChatRef[] | undefined) => previous,
     // ponytail: looks at the 200 archived last; Paseo can't search on the issue itself.
     queryFn: async () => {
       const { entries } = await paseo.agents.list({ filter: { archivedOnly: true }, sort: [{ key: "archived_at", direction: "desc" }], page: { limit: 200 } });
-      return entries.flatMap(({ agent }) =>
-        agent.metadata?.[ISSUE_KEY] === card.url && !agent.background && isGoal(agent.metadata) ? [{ id: agent.id, archivedAt: agent.archivedAt ?? null }] : [],
+      return entries.flatMap(({ agent }): IssueChatRef[] =>
+        agent.metadata?.[ISSUE_KEY] === card.url && !agent.background ? [{ id: agent.id, goal: goalOf(agent.metadata), archivedAt: agent.archivedAt ?? null }] : [],
       );
     },
   });
-  const seen = useRef(new Set<string>());
-  for (const id of ids) seen.current.add(id);
+  const chats = live.map((chat): IssueChatRef => ({
+    id: chat.id,
+    goal: has(discussions, chat.id) ? "discuss" : "build",
+    live: chat,
+    working: has(working, chat.id),
+    asking: has(asking, chat.id),
+  }));
+  const seen = useRef(new Map<string, AgentGoal>());
+  for (const { id, goal } of chats) seen.current.set(id, goal);
   // One that just left the list, before Paseo says it's archived.
-  const left = [...seen.current].filter((id) => !ids.includes(id) && !archived.some((chat) => chat.id === id));
-  return [...live.map((chat) => ({ id: chat.id, live: chat })), ...left.map((id) => ({ id })), ...archived.filter((chat) => !ids.includes(chat.id))];
+  const left = [...seen.current].filter(([id]) => !ids.includes(id) && !archived.some((chat) => chat.id === id));
+  return [...chats, ...left.map(([id, goal]) => ({ id, goal })), ...archived.filter((chat) => !ids.includes(chat.id))];
 }
 
-// Which chat the card shows: the one you started or picked, otherwise the latest
-// when the card opened. It doesn't jump to another chat that gets a message.
+// Which chat the card shows: the one you started or picked, otherwise the one at work when the
+// card opened, or else the latest. It doesn't jump to another chat that gets a message.
 export function useShownChat(chats: readonly IssueChatRef[]) {
   const [picked, pick] = useState<string | null>(null);
   // A chat you just started takes a moment to appear in the list.
   const listed = useRef(new Set<string>());
   for (const chat of chats) listed.current.add(chat.id);
   const first = useRef<string | undefined>(undefined);
-  if (!chats.some((chat) => chat.id === first.current)) first.current = chats[0]?.id;
+  if (!chats.some((chat) => chat.id === first.current)) first.current = (chats.find((chat) => chat.working) ?? chats[0])?.id;
   const known = picked !== null && (chats.some((chat) => chat.id === picked) || !listed.current.has(picked));
   return { shown: known ? picked : (first.current ?? null), pick };
 }
@@ -70,7 +82,6 @@ export function useShownChat(chats: readonly IssueChatRef[]) {
 // The conversation as Paseo shows it in a tab, with the other chats above it.
 export function IssueChat({
   theme,
-  goal,
   agentId,
   chats,
   onPick,
@@ -79,7 +90,6 @@ export function IssueChat({
   below,
 }: {
   theme: Theme;
-  goal: AgentGoal;
   agentId: string;
   chats: readonly IssueChatRef[];
   onPick(agentId: string): void;
@@ -96,7 +106,7 @@ export function IssueChat({
       <View style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 12, paddingVertical: 6 }}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={{ gap: 4 }}>
           {chats.map((chat) => (
-            <ChatTab key={chat.id} theme={theme} goal={goal} chat={chat} selected={chat.id === agentId} onPress={() => onPick(chat.id)} />
+            <ChatTab key={chat.id} theme={theme} chat={chat} selected={chat.id === agentId} onPress={() => onPick(chat.id)} />
           ))}
         </ScrollView>
         {onNew ? <IconButton theme={theme} icon="Plus" size={16} accessibilityLabel="Start a new chat" onPress={onNew} /> : null}
@@ -120,10 +130,16 @@ export function IssueChat({
 type AgentState = PluginAgentSnapshot;
 export const isWorking = (agent: AgentState | null | undefined) => agent?.status === "running" || agent?.status === "initializing";
 
-function statusOf(theme: Theme, agent: AgentState): [string, string] {
-  if (agent.attentionReason === "permission") return ["Needs your permission", theme.colors.statusWarning];
+// Paseo doesn't say of an agent that it waits for your answer, but it does of its workspace.
+function useIsAsking(): (agent: AgentState | null | undefined) => boolean {
+  const workspaces = useWorkspaces({ where: (workspace) => workspace.status === "needs_input" });
+  return (agent) => !!agent && isWorking(agent) && workspaces.some((workspace) => workspace.key === agent.workspace.key);
+}
+
+function statusOf(theme: Theme, agent: AgentState, asking: boolean): [string, string] {
+  if (asking) return ["Needs you", theme.colors.statusWarning];
   if (agent.status === "error") return ["Stopped with an error", theme.colors.statusDanger];
-  if (isWorking(agent)) return ["Working", theme.colors.statusSuccess];
+  if (isWorking(agent)) return ["Working", BLUE];
   return ["Waiting for you", theme.colors.foregroundMuted];
 }
 
@@ -136,13 +152,11 @@ export function useBuilding(): ReadonlyMap<string, readonly AgentRef[]> {
   return new Map(groups.map(({ key, items }) => [key, items]));
 }
 
-// The issues, by link, whose builder can't go on before you answer it. Paseo doesn't say so of
-// the agent itself, but it does of its workspace, and each build has one of its own.
+// The issues, by link, whose builder can't go on before you answer it.
 export function useAskingBuilds(): ReadonlySet<string> {
-  const workspaces = useWorkspaces({ where: (workspace) => workspace.status === "needs_input" });
+  const isAsking = useIsAsking();
   const agents = useAgents({
-    where: (agent) =>
-      !agent.background && agent.metadata[GOAL_KEY] === "build" && typeof agent.metadata[ISSUE_KEY] === "string" && workspaces.some((workspace) => workspace.key === agent.workspace.key),
+    where: (agent) => !agent.background && agent.metadata[GOAL_KEY] === "build" && typeof agent.metadata[ISSUE_KEY] === "string" && isAsking(agent),
     groupBy: (agent) => agent.metadata[ISSUE_KEY] as string,
   });
   return new Set(agents.map(({ key }) => key));
@@ -173,6 +187,7 @@ export function TurnWatcher({ card, chat, onWork }: { card: BoardCard; chat: Age
 export function ChatStatus({ theme, agentId, onShow }: { theme: Theme; agentId: string | null; onShow(): void }) {
   const paseo = usePaseo();
   const agent = useAgent(agentId ?? "");
+  const asking = useIsAsking()(agent);
   const working = !agent || isWorking(agent);
   const answer = useQuery({
     queryKey: ["answer", agentId, agent?.lastActivityAt],
@@ -183,8 +198,8 @@ export function ChatStatus({ theme, agentId, onShow }: { theme: Theme; agentId: 
       return last ? firstLine(last.text) : null;
     },
   });
-  const [status, color] = agent ? statusOf(theme, agent) : ["Working", theme.colors.statusSuccess];
-  const text = working && agent?.attentionReason !== "permission" ? `${agentName(agent?.provider)} is working on it…` : (status === "Waiting for you" && answer.data) || status;
+  const [status, color] = agent ? statusOf(theme, agent, asking) : ["Working", BLUE];
+  const text = working && !asking ? `${agentName(agent?.provider)} is working on it…` : (status === "Waiting for you" && answer.data) || status;
   return (
     <Pressable accessibilityRole="button" accessibilityLabel="Show the chat" onPress={onShow} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 4 }}>
       <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: color }} />
@@ -228,12 +243,12 @@ function Conversation({ agentId, archived }: { agentId: string; archived: boolea
   return <AgentChat agentId={agentId} composer={!agent || archived ? false : discussing ? { controls: "none", placeholder: "Ask a question, or say what should change" } : undefined} />;
 }
 
-function ChatTab({ theme, goal, chat, selected, onPress }: { theme: Theme; goal: AgentGoal; chat: IssueChatRef; selected: boolean; onPress(): void }) {
+function ChatTab({ theme, chat, selected, onPress }: { theme: Theme; chat: IssueChatRef; selected: boolean; onPress(): void }) {
   const agent = useAgent(chat.live ?? "");
   if (chat.live && !agent) return null;
-  const [status, color] = agent ? statusOf(theme, agent) : ["Archived", theme.colors.border];
+  const [status, color] = agent ? statusOf(theme, agent, !!chat.asking) : ["Archived", theme.colors.border];
   // A chat you started on the branch yourself has a name of its own.
-  const title = goal === "discuss" ? "Chat" : !agent || agent.metadata[GOAL_KEY] === "build" ? "Build" : (agent.title ?? "Untitled chat");
+  const title = chat.goal === "discuss" ? "Chat" : !agent || agent.metadata[GOAL_KEY] === "build" ? "Build" : (agent.title ?? "Untitled chat");
   const when = agent?.lastActivityAt ?? chat.archivedAt;
   const age = when ? timeAgo(when) : null;
   return (

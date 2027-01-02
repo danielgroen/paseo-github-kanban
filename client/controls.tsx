@@ -64,6 +64,8 @@ export function NewIssueTile({ theme, slim, onPress }: { theme: Theme; slim?: bo
 
 // GitHub's own green, whatever the theme's accent is.
 export const GREEN = "#1f883d";
+// An agent is at work, close to what Paseo's own sidebar has for it.
+export const BLUE = "#1f7bd1";
 // GitHub's colour for what can't be undone, with white text on it.
 export const RED = "#cf222e";
 
@@ -285,7 +287,7 @@ export type BuildState = "starting" | "building" | "asking";
 
 export function BuildBadge({ theme, state }: { theme: Theme; state: BuildState }) {
   const asking = state === "asking";
-  const color = asking ? theme.colors.statusWarning : state === "building" ? theme.colors.statusSuccess : theme.colors.foregroundMuted;
+  const color = asking ? theme.colors.statusWarning : state === "building" ? BLUE : theme.colors.foregroundMuted;
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 }}>
       {asking ? <Icon name="Hand" size={12} color={color} /> : <Spinning><Icon name="LoaderCircle" size={12} color={color} /></Spinning>}
@@ -294,6 +296,23 @@ export function BuildBadge({ theme, state }: { theme: Theme; state: BuildState }
       </Text>
     </View>
   );
+}
+
+// An agent is at work (blinking), or waits for your answer.
+export function AgentDot({ theme, asking }: { theme: Theme; asking: boolean }) {
+  const dot = <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: asking ? theme.colors.statusWarning : BLUE }} />;
+  return asking ? dot : <Blinking>{dot}</Blinking>;
+}
+
+function Blinking({ children }: { children: ReactNode }) {
+  const opacity = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    const step = (toValue: number) => Animated.timing(opacity, { toValue, duration: 600, useNativeDriver: !isWeb });
+    const loop = Animated.loop(Animated.sequence([step(0.2), step(1)]));
+    loop.start();
+    return () => loop.stop();
+  }, []);
+  return <Animated.View style={{ opacity }}>{children}</Animated.View>;
 }
 
 function Spinning({ children }: { children: ReactNode }) {
