@@ -419,44 +419,46 @@ export function useChatField({
   };
 }
 
-// Under an archived build: goes on with it.
+// Goes on with a build: from the green button, or under an archived one with a message.
 export function useContinueBuild({ theme, card, boardId, rootRef, agentId, whileStarting, onStarted }: {
   theme: Theme;
   card: BoardCard;
   boardId: string | null;
   rootRef: RefObject<View | null>;
-  // The archived chat, or null when there is nothing to go on with.
+  // The build, or null when there is nothing to go on with.
   agentId: string | null;
   whileStarting<T>(start: () => Promise<T>): Promise<T>;
   onStarted(agentId: string): void;
-}): { field: ReactNode; menu: ReactNode; typed: boolean; focus(): void } {
+}): { field: ReactNode; menu: ReactNode; typed: boolean; off: boolean; pending: boolean; go(): void } {
   const toast = useToast();
   const menu = useMenu(rootRef);
   const resumeBuild = useResumeBuild(boardId);
   const picker = useAgentPicker(card.project.projectRootPath);
   const [message, setMessage] = useUnsent(`continue ${card.key}`);
-  const fieldRef = useRef<{ focus(): void } | null>(null);
-  // The field may only be drawn by the press that asks for this.
-  const [focused, setFocused] = useState(0);
-  useEffect(() => void (focused && fieldRef.current?.focus()), [focused]);
+  const scheduled = useSchedules().get(card.key);
+  const schedules = useScheduleActions((error) => toast.error(`Couldn't update the schedule: ${errorMessage(error)}`));
   const go = useMutation({
     mutationFn: ({ agentId, config }: { agentId: string; config: AgentConfig }) => whileStarting(() => resumeBuild(card, agentId, config, message.trim())),
     onSuccess: (id) => {
       picker.remember();
+      // Or a second build would start later.
+      if (scheduled) schedules.cancel.mutate(scheduled);
       setMessage("");
       onStarted(id);
     },
     onError: (error) => toast.error(`Couldn't go on with the build: ${errorMessage(error)}`),
   });
   const off = !agentId || !picker.config || go.isPending;
+  const press = () => agentId && picker.config && go.mutate({ agentId, config: picker.config });
   return {
     typed: message.trim() !== "",
-    focus: () => setFocused((times) => times + 1),
+    off,
+    pending: go.isPending,
+    go: press,
     menu: choiceMenu(theme, menu, agentChoices(picker)),
     field: (
       <View style={{ gap: 8, margin: 12, padding: 8, borderRadius: 14, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface1 }}>
         <TextInput
-          ref={fieldRef as never}
           accessibilityLabel="Message for the builder"
           value={message}
           onChangeText={setMessage}
@@ -472,7 +474,7 @@ export function useContinueBuild({ theme, card, boardId, rootRef, agentId, while
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
           <AgentButtons theme={theme} picker={picker} onOpen={menu.open} />
           <View style={{ marginLeft: "auto" }}>
-            <Button theme={theme} label={go.isPending ? "Starting…" : "Continue"} accessibilityLabel="Continue this build" icon="Hammer" color={GREEN} disabled={off} onPress={() => agentId && picker.config && go.mutate({ agentId, config: picker.config })} />
+            <Button theme={theme} label={go.isPending ? "Starting…" : "Continue"} accessibilityLabel="Continue this build" icon="Hammer" color={GREEN} disabled={off} onPress={press} />
           </View>
         </View>
       </View>
@@ -493,7 +495,6 @@ export function useBuild({
   small,
   whileStarting,
   onStarted,
-  onShow,
 }: {
   theme: Theme;
   card: BoardCard;
@@ -501,13 +502,12 @@ export function useBuild({
   rootRef: RefObject<View | null>;
   // The issue is still being written up, so there is nothing to build from yet.
   writing: boolean;
-  // There is a build already: the button then goes there, under this name.
-  built: string | null;
-  // Beside the tabs, with the options below them. A build has a tab there, so nothing leads to it.
+  // There is a build already, so the button only shows with the options open, to start another.
+  built: boolean;
+  // Beside the tabs, with the options below them.
   small: boolean;
   whileStarting<T>(start: () => Promise<T>): Promise<T>;
   onStarted(agentId: string): void;
-  onShow(): void;
 }): { button: ReactNode; options: ReactNode; menu: ReactNode; typed: boolean; open: boolean; openOptions(): void } {
   const startBuild = useStartBuild(boardId);
   const toast = useToast();
@@ -561,11 +561,9 @@ export function useBuild({
     if (open && later) schedule(picker.config!, later.at);
     else start.mutate(picker.config!);
   };
-  // With the options open, the button always starts what they say.
-  const show = !!built && !open && !pending;
-  const label = show ? built : pending ? "Starting…" : open && later ? "Schedule build" : built ? "Start another build" : "Start build";
+  const label = pending ? "Starting…" : open && later ? "Schedule build" : built ? "Start another build" : "Start build";
   const shortLabel = pending ? "Starting…" : open && later ? "Schedule" : "Start build";
-  const off = !show && !ready;
+  const off = !ready;
   const openOptions = () => {
     setPresets(schedulePresets());
     setWhen(NOW);
@@ -573,17 +571,17 @@ export function useBuild({
   };
 
   const button =
-    small && show ? null : (
+    built && !open && !pending ? null : (
       <View style={{ flexDirection: "row", gap: 1, borderRadius: small ? 8 : 10, overflow: "hidden", opacity: off ? 0.5 : 1 }}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={label}
           accessibilityState={{ disabled: off }}
           disabled={off}
-          onPress={show ? onShow : run}
+          onPress={run}
           style={({ pressed }) => ({ ...(small ? { minHeight: 40, paddingHorizontal: 12, gap: 6 } : { flex: 1, paddingVertical: 13, gap: 8 }), flexDirection: "row", alignItems: "center", justifyContent: "center", backgroundColor: GREEN, opacity: pressed ? 0.8 : 1 })}
         >
-          <Icon name={show ? "ArrowRight" : open && later ? "Clock" : "Hammer"} size={small ? 14 : 16} color="#ffffff" />
+          <Icon name={open && later ? "Clock" : "Hammer"} size={small ? 14 : 16} color="#ffffff" />
           <Text style={{ color: "#ffffff", fontSize: small ? 13 : 15, fontWeight: "600" }}>{small ? shortLabel : label}</Text>
         </Pressable>
         <Pressable

@@ -92,7 +92,7 @@ A card in review with tasks that aren't ticked off shows its count in orange.
 
 ## Card view
 
-Click a card to open it. It has the tabs **Details**, **Chat** and, once something is being built, **Build**. The description is shown as Markdown, and task-list items can be ticked. The status, priority, type and labels are next to it, where you can change them, along with the project, board, assignees and dates. On a narrow screen they are a row of buttons below the title, which scrolls sideways. If someone changed a task on GitHub in the meantime, the plugin asks you to refresh instead of overwriting it.
+Click a card to open it. It has two tabs, **Details** and **Chat**. A blinking blue dot on **Chat** means an agent is at work, an orange one that it waits for you; the issue then opens at that tab. The description is shown as Markdown, and task-list items can be ticked. The status, priority, type and labels are next to it, where you can change them, along with the project, board, assignees and dates. On a narrow screen they are a row of buttons below the title, which scrolls sideways. If someone changed a task on GitHub in the meantime, the plugin asks you to refresh instead of overwriting it.
 
 The three dots at the top have **Edit** for the title and description, **Open on GitHub**, **Copy link**, **Archive** and **Delete issue**. A right click on an issue on the board or in the list gives the same menu. On a touch screen, hold the issue instead: on the board the menu opens when you let go, and moving your finger drags the card. The menu on the board and in the list also has **Start build**, **Continue build** or **Stop build**, whichever fits. Starting uses the agent you started last and doesn't ask; a start you had planned for it is cancelled. Stopping asks first.
 
@@ -100,7 +100,7 @@ On a phone a card is a screen of its own: Paseo's back button goes to the board.
 
 When a pull request will close the issue, a purple **Merge** button takes the place of the build button. It asks first, and uses the merge method you last used in that repo. While GitHub wouldn't allow the merge the button is off, with the reason below it. Once merged it is gray and says **Merged**. The checks are one line ("3/4 passed"); press it to see each job. The arrow beside the button has **See diff**, which opens the changes on GitHub. For a draft the button is gray and says **Draft**. **PR** among the fields opens the pull request on GitHub, and **Start another build** is under the three dots.
 
-While the pull request is open and the builder isn't working, **Continue build** is above that button. It leads to the builder, for when it stopped halfway or something should still change. On a phone it takes the place of **Draft**, and is under the arrow beside **Merge**.
+While the pull request is open and the builder isn't working, **Continue build** is above that button, for when it stopped halfway or something should still change. While it is working, **Stop build** is there. On a phone they take the place of **Draft**, and are under the arrow beside **Merge**.
 
 Once the pull request is merged, **Create follow-up** is there instead (on a phone in place of **Merged**). It opens the window for a new issue, in the same project. The agent that writes it up gets the earlier issue, its comments and what was merged, and the new issue ends with "Follow-up to #12", which links the two on GitHub. The cross beside that line in the window leaves both out.
 
@@ -126,11 +126,11 @@ Type in the field below the issue. The agent starts with your first message, not
 
 You stay on the issue while the agent works. The line above the field says what it's doing and then how its answer starts; **Show chat** opens the whole conversation in the **Chat** tab. A message you send while the agent is busy waits its turn.
 
-In the Chat tab you can start another chat with **+**, switch between them, or open one in Paseo itself. These chats stay in Paseo; they are not comments on GitHub.
+The Chat tab has every chat about the issue, also those of its builds, marked **Build**. It opens at the one at work, or else the latest, and your message goes to the one you see. Start another with **+**, or open one in Paseo itself. These chats stay in Paseo; they are not comments on GitHub.
 
-An archived chat stays in the card, marked **Archived**, and you can still read it. Your next message starts a new one. An archived build also still counts as a build. Press **Continue** below it to go on, with or without a message. The same agent goes on if its worktree is still there. Otherwise a new one starts on the branch of the pull request, and is told what the last one said.
+An archived chat stays in the card, marked **Archived**, and you can still read it. Your next message starts a new one. An archived build also still counts as a build. Press **Continue** below it, or **Continue build**, to go on, with or without a message. The same agent goes on if its worktree is still there. Otherwise a new one starts on the branch of the pull request, and is told what the last one said.
 
-The agent runs in the project's own checkout, without a worktree, and can't change files: everything except reading files and updating this one issue is refused. If the issue changed since the agent last read it, its update is refused too and it has to read the issue again, so your own edits stay. Changing the issue needs an agent that accepts tools from Paseo plugins.
+The agent of a chat that isn't a build runs in the project's own checkout, without a worktree, and can't change files: everything except reading files and updating this one issue is refused. If the issue changed since the agent last read it, its update is refused too and it has to read the issue again, so your own edits stay. Changing the issue needs an agent that accepts tools from Paseo plugins.
 
 ## Building an issue
 
@@ -138,11 +138,11 @@ Press **Start build**, the green button next to the issue (beside the tabs on a 
 
 1. Creates a workspace on a new worktree branched from the project.
 2. Starts the agent there with the latest version of the issue and its comments attached.
-3. Moves the card to **In progress** and opens the **Build** tab with the agent's chat.
+3. Moves the card to **In progress** and opens the agent's chat.
 
-It uses the agent you started last. The arrow beside the button has the options: the agent, its thinking level, the time, something to add, and the **Standard text** that goes along. Once there is a build, the button goes to it (**Go to build**, or **Continue build** when the builder isn't working), and the options let you start another. On a narrow screen the **Build** tab takes its place, and **Start another build** is under the three dots. The tab also shows chats on the branch of a pull request that closes the issue.
+It uses the agent you started last. The arrow beside the button has the options: the agent, its thinking level, the time, something to add, and the **Standard text** that goes along. While the agent works, the button is a gray **Stop build**, which asks first. After that it is **Continue build**, which goes on at once; to add something, type it in the chat instead. **Start another build** is under the three dots. The **Chat** tab also shows chats on the branch of a pull request that closes the issue.
 
-On the board and in the list the issue then says **Starting…**, and **Building** for as long as the agent works. **Needs you** means it waits for your permission or an answer. An issue with an agent at work opens at its **Build** tab.
+On the board and in the list the issue then says **Starting…**, and **Building** for as long as the agent works. **Needs you** means it waits for your permission or an answer.
 
 The first message tells the agent to tick off the issue's tasks as it finishes them, and to say in the pull request what is still open. It has a tool for that which changes nothing else in the issue, if it accepts tools from Paseo plugins; otherwise it uses `gh`.
 

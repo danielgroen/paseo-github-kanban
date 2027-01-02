@@ -5,7 +5,7 @@ import { Pressable, Text, View } from "react-native";
 import { type BoardColumn, type CardPatch, type ColumnId, type DraftStatus, type Fields, type Schedule } from "../shared/board";
 import { timeAgo } from "../shared/time";
 import { columnOf } from "../shared/columns";
-import { Button, columnColor, DraftBadge, GREEN, IconButton, inputStyle, LabelPill, PriorityTag, ScheduleBadge, Skeleton, type Theme, Touch, TypeTag } from "./controls";
+import { AgentDot, Button, columnColor, DraftBadge, GREEN, IconButton, inputStyle, LabelPill, PriorityTag, ScheduleBadge, Skeleton, type Theme, Touch, TypeTag } from "./controls";
 import { Comments } from "./comments";
 import { useEscape } from "./escape";
 import { MenuButton } from "./filter-bar";
@@ -60,6 +60,7 @@ export function CardDetail({
   onOpenLabels,
   working,
   whileStarting,
+  onStopBuild,
   onBuildStarted,
   onOpenAgent,
   onArchive,
@@ -89,6 +90,8 @@ export function CardDetail({
   working: boolean;
   // Shows the issue as starting until that is done.
   whileStarting<T>(start: () => Promise<T>): Promise<T>;
+  // Asks first.
+  onStopBuild(): void;
   onBuildStarted(): void;
   onOpenAgent(agentId: string): void;
   onArchive(): void;
@@ -118,15 +121,20 @@ export function CardDetail({
   const rootRef = useRef<View>(null);
   const moreRef = useRef<View>(null);
   const branches = usePulls(card).data?.pulls.map((pull) => pull.branch) ?? [];
-  const chats = useIssueChats(card, "discuss", branches);
-  const builds = useIssueChats(card, "build", branches);
+  const chats = useIssueChats(card, branches);
+  const builds = chats.filter(({ goal }) => goal === "build");
   const { shown: chat, pick: pickChat } = useShownChat(chats);
-  const { shown: build, pick: pickBuild } = useShownChat(builds);
+  const shownChat = chats.find(({ id }) => id === chat);
+  // One you just started isn't in the list for a moment.
+  const [started, setStarted] = useState<string | null>(null);
+  // The build that the button is about: the one you look at, or else the one at work or the latest.
+  const build = shownChat?.goal === "build" || (chat !== null && chat === started) ? chat : ((builds.find(({ working }) => working) ?? builds[0])?.id ?? null);
   const menu = useMenu(rootRef);
-  const [picked, setPicked] = useState<Tab>(working && !draft ? "build" : "details");
-  const exists: Record<Tab, boolean> = { details: true, chat: !done || chat !== null, build: build !== null };
+  const [picked, setPicked] = useState<Tab>(working && !draft ? "chat" : "details");
+  const exists: Record<Tab, boolean> = { details: true, chat: !done || chat !== null };
   const tabs = TABS.filter(({ id }) => exists[id]);
   const tab = exists[picked] ? picked : "details";
+  const chatState: ChatState = chats.some(({ asking }) => asking) ? "asking" : chats.some((entry) => entry.working) ? "working" : undefined;
   // You asked for a new chat beside the one there is.
   const [another, setAnother] = useState(false);
   const setTab = (next: Tab) => {
@@ -134,7 +142,7 @@ export function CardDetail({
     setPicked(next);
   };
   const beingWritten = !!writing && !writing.error;
-  const archivedChat = chat !== null && chats.some(({ id, live }) => id === chat && !live);
+  const archivedChat = !!shownChat && !shownChat.live;
   const chatShown = tab === "chat" && chat !== null && !another && !archivedChat;
   const composer = useChatField({
     theme,
@@ -142,7 +150,7 @@ export function CardDetail({
     card,
     rootRef,
     // In the chat itself, Paseo's own field takes over.
-    active: !draft && !done && tab !== "build" && !chatShown,
+    active: !draft && !done && !chatShown && !(tab === "chat" && !another && archivedChat && shownChat.goal === "build"),
     focus: tab === "chat",
     slim: !wide,
     agentId: another || archivedChat ? null : chat,
@@ -158,58 +166,50 @@ export function CardDetail({
   const buildAgent = useAgent(shownBuild?.live ?? "");
   // One that just started isn't known for a moment.
   const stopped = build !== null && (archivedBuild || (!!buildAgent && !isWorking(buildAgent)));
+  const showBuild = (agentId: string) => {
+    setStarted(agentId);
+    pickChat(agentId);
+    setTab("chat");
+    onBuildStarted();
+  };
   const builder = useBuild({
     theme,
     card,
     boardId,
     rootRef,
     writing: beingWritten,
-    built: build === null ? null : stopped ? "Continue build" : "Go to build",
+    built: build !== null || working,
     small: !wide,
     whileStarting,
-    onShow: () => goToBuild(),
-    onStarted: (agentId) => {
-      pickBuild(agentId);
-      setTab("build");
-      onBuildStarted();
-    },
+    onStarted: showBuild,
   });
   const pullRequest = usePullRequest({ theme, card, small: !wide, onMenu: (button) => menu.open("pull", button) });
-  const resume = useContinueBuild({ theme, card, boardId, rootRef, agentId: archivedBuild ? build : null, whileStarting, onStarted: (agentId) => {
-    pickBuild(agentId);
-    onBuildStarted();
-  } });
+  const resume = useContinueBuild({ theme, card, boardId, rootRef, agentId: build, whileStarting, onStarted: showBuild });
   const merged = pullRequest.state === "merged";
-  const goToBuild = () => {
-    setTab("build");
-    // On a phone the keyboard would cover what the builder said.
-    if (wide) resume.focus();
-  };
-  // What comes next, above the button of the pull request: on with the build, or once that is
-  // merged a new issue. A phone has room for one button, so there it takes the place of a gray one.
-  const canContinue = stopped && !done && !merged;
+  // What you can do with the build, above the button of the pull request: stop it or go on with it, or
+  // once that is merged write a new issue. A phone has room for one button, so there it takes the place of a gray one.
+  const canStop = working && !done && !merged;
+  const canContinue = (stopped || resume.pending) && !canStop && !done && !merged;
   const nextButton = (onMenu?: (button: View | null) => void) =>
     merged ? (
       <PullButton theme={theme} small={!wide} label={wide ? "Create follow-up" : "Follow-up"} icon="Plus" color={GREEN} onPress={onFollowUp} onMenu={onMenu} />
+    ) : canStop ? (
+      <PullButton theme={theme} small={!wide} label={wide ? "Stop build" : "Stop"} icon="Square" plain onPress={onStopBuild} onMenu={onMenu} />
     ) : canContinue ? (
-      <PullButton theme={theme} small={!wide} label={wide ? "Continue build" : "Continue"} icon="Hammer" color={GREEN} onPress={goToBuild} onMenu={onMenu} />
-    ) : wide && build && !done ? (
-      <PullButton theme={theme} small={false} label="Go to build" icon="ArrowRight" color={GREEN} onPress={goToBuild} />
+      <PullButton theme={theme} small={!wide} label={resume.pending ? "Starting…" : wide ? "Continue build" : "Continue"} icon="Hammer" color={GREEN} disabled={resume.off} onPress={resume.go} onMenu={onMenu} />
     ) : null;
-  const onPhone = tab === "build" && !merged ? null : nextButton(pullRequest.pull ? (button) => menu.open("pull", button) : undefined);
-  const buildButton = done ? null : builder.button;
   const action =
     builder.open || !pullRequest.button ? (
-      buildButton ?? (done || wide ? null : onPhone)
+      done ? null : (builder.button ?? nextButton())
     ) : wide ? (
       <>
         {nextButton()}
         {pullRequest.button}
       </>
     ) : (
-      ((merged || pullRequest.state === "draft") && onPhone) || pullRequest.button
+      ((merged || pullRequest.state === "draft") && nextButton(pullRequest.pull ? (button) => menu.open("pull", button) : undefined)) || pullRequest.button
     );
-  const keyboard = useKeyboardInset(rootRef, chatShown || (tab === "build" && !archivedBuild));
+  const keyboard = useKeyboardInset(rootRef, chatShown);
   const typed = composer.typed || builder.typed || resume.typed;
   const changed = !!draft && (draft.title.trim() !== draft.from.title || draft.body !== plainLines(draft.from.body));
   const stopEditing = () => {
@@ -316,10 +316,10 @@ export function CardDetail({
         options: [
           { value: "diff", label: "See diff", icon: <Icon name="FileDiff" size={14} color={theme.colors.foregroundMuted} /> },
           // Beside Merge a phone has no room for a button of its own.
-          ...(!wide && canContinue && pullRequest.state !== "draft" ? [{ value: "build", label: "Continue build", icon: <Icon name="Hammer" size={14} color={theme.colors.foregroundMuted} /> }] : []),
+          ...(!wide && (canStop || canContinue) && pullRequest.state !== "draft" ? [{ value: "build", label: canStop ? "Stop build" : "Continue build", icon: <Icon name={canStop ? "Square" : "Hammer"} size={14} color={theme.colors.foregroundMuted} /> }] : []),
         ],
         selected: [],
-        onSelect: (value) => (value === "build" ? goToBuild() : pullRequest.pull && void openExternalUrl(`${pullRequest.pull.url}/files`)),
+        onSelect: (value) => (value === "build" ? (canStop ? onStopBuild() : !resume.off && resume.go()) : pullRequest.pull && void openExternalUrl(`${pullRequest.pull.url}/files`)),
       },
       more: issueMenu(card, {
         onEdit: beingWritten
@@ -328,8 +328,8 @@ export function CardDetail({
               setTab("details");
               setDraft(editOf(card));
             },
-        // The button is gone once there is a pull request, and beside the tabs also with a Build tab.
-        onBuild: !done && (pullRequest.button || (!wide && build)) ? builder.openOptions : undefined,
+        // The button is gone once there is a pull request or a build.
+        onBuild: !done && (pullRequest.button || build) ? builder.openOptions : undefined,
         onArchive,
         onDelete,
       }),
@@ -399,21 +399,17 @@ export function CardDetail({
     </ScrollView>
   );
 
-  const buildPage = build ? (
-    <IssueChat theme={theme} goal="build" agentId={build} chats={builds} onPick={pickBuild} onOpen={onOpenAgent} below={done || merged || builds.some(({ live }) => live) ? null : resume.field} />
-  ) : null;
   const chatPage =
     chat && !another ? (
       <IssueChat
         theme={theme}
-        goal="discuss"
         agentId={chat}
         chats={chats}
         onPick={pickChat}
         onOpen={onOpenAgent}
         onNew={done ? undefined : () => setAnother(true)}
-        // Starts a new chat.
-        below={done ? null : <View style={{ padding: 12 }}>{tab === "chat" ? composer.field : composer.folded}</View>}
+        // Goes on with the archived build, or starts a new chat.
+        below={shownChat?.goal === "build" ? (done || merged || builds.some(({ live }) => live) ? null : resume.field) : done ? null : <View style={{ padding: 12 }}>{tab === "chat" ? composer.field : composer.folded}</View>}
       />
     ) : beingWritten ? (
       // What you typed: the issue still holds it.
@@ -440,7 +436,7 @@ export function CardDetail({
   const heading = (
     <View style={{ gap: 10, paddingTop: 24 }}>
       <View style={{ paddingHorizontal: padding }}>{title}</View>
-      <TabBar theme={theme} padding={padding} tabs={tabs} tab={tab} onChange={setTab} />
+      <TabBar theme={theme} padding={padding} tabs={tabs} tab={tab} chatState={chatState} onChange={setTab} />
     </View>
   );
 
@@ -484,8 +480,7 @@ export function CardDetail({
         openMenu && menu.menu ? <Menu theme={theme} menu={menu.menu} {...openMenu} onClose={menu.close} /> : (composer.menu ?? builder.menu ?? resume.menu)
       }
     >
-      {chats.map(({ id, live }) => (live ? <TurnWatcher key={id} card={card} chat={live} /> : null))}
-      {builds.map(({ id, live }) => (live ? <TurnWatcher key={id} card={card} chat={live} onWork={done ? undefined : onBuildStarted} /> : null))}
+      {chats.map(({ id, live, goal }) => (live ? <TurnWatcher key={id} card={card} chat={live} onWork={done || goal === "discuss" ? undefined : onBuildStarted} /> : null))}
       {pullRequest.confirm}
       {typing ? null : (
         <HeaderRow theme={theme} padding={padding} end={wide ? SIDEBAR_PADDING : padding}>
@@ -525,7 +520,7 @@ export function CardDetail({
                 )}
               </ScrollView>
             ) : (
-              <View style={{ flex: 1, minHeight: 0 }}>{tab === "build" ? buildPage : chatPage}</View>
+              <View style={{ flex: 1, minHeight: 0 }}>{chatPage}</View>
             )}
             {tab === "details" && !done && !draft ? (
               <View style={{ gap: 8, padding: 12, paddingTop: 10, ...topLine }}>
@@ -554,7 +549,7 @@ export function CardDetail({
             </ScrollView>
           ) : (
             <>
-              <TabBar theme={theme} padding={padding} tabs={tabs} tab={tab} onChange={setTab} trailing={action} />
+              <TabBar theme={theme} padding={padding} tabs={tabs} tab={tab} chatState={chatState} onChange={setTab} trailing={action} />
               {done || !builder.options ? null : (
                 <ScrollView
                   style={{ flexGrow: 0, flexShrink: 1, borderBottomWidth: 1, borderBottomColor: theme.colors.border }}
@@ -568,7 +563,7 @@ export function CardDetail({
                 width={width}
                 page={tab}
                 onChange={setTab}
-                pages={tabs.map(({ id }) => ({ id, content: id === "chat" ? chatPage : id === "build" ? buildPage : detailsPage }))}
+                pages={tabs.map(({ id }) => ({ id, content: id === "chat" ? chatPage : detailsPage }))}
               />
             </>
           )}
@@ -598,7 +593,7 @@ export function PendingCard({ theme, compact, project, name, onClose }: { theme:
                 <Skeleton theme={theme} width="55%" height={26} />
               </View>
             ) : null}
-            <TabBar theme={theme} padding={padding} tabs={TABS.slice(0, 2)} tab="details" />
+            <TabBar theme={theme} padding={padding} tabs={TABS} tab="details" />
           </View>
           <View style={{ flex: 1, gap: 20, padding, paddingTop: 20 }}>
             {width >= TWO_COLUMNS ? null : <Skeleton theme={theme} width="55%" height={22} />}
@@ -721,11 +716,13 @@ function CopyLink({ theme, url }: { theme: Theme; url: string }) {
 const TABS = [
   { id: "details", label: "Details" },
   { id: "chat", label: "Chat" },
-  { id: "build", label: "Build" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 
-function TabBar({ theme, padding, tabs, tab, onChange, trailing }: { theme: Theme; padding: number; tabs: readonly (typeof TABS)[number][]; tab: Tab; onChange?(tab: Tab): void; trailing?: ReactNode }) {
+// What the agents in the chats are up to, if anything.
+type ChatState = "working" | "asking" | undefined;
+
+function TabBar({ theme, padding, tabs, tab, chatState, onChange, trailing }: { theme: Theme; padding: number; tabs: readonly (typeof TABS)[number][]; tab: Tab; chatState?: ChatState; onChange?(tab: Tab): void; trailing?: ReactNode }) {
   const touch = useContext(Touch);
   return (
     <View accessibilityRole="tablist" style={{ flexDirection: "row", alignItems: "center", gap: 20, paddingHorizontal: padding, borderBottomWidth: 1, borderBottomColor: theme.colors.border }}>
@@ -733,13 +730,14 @@ function TabBar({ theme, padding, tabs, tab, onChange, trailing }: { theme: Them
         <Pressable
           key={id}
           accessibilityRole="tab"
-          accessibilityLabel={label}
+          accessibilityLabel={id === "chat" && chatState ? `${label}, ${chatState === "asking" ? "an agent needs you" : "an agent is at work"}` : label}
           accessibilityState={{ selected: tab === id }}
           aria-selected={tab === id}
           onPress={() => onChange?.(id)}
-          style={{ paddingVertical: touch ? 13 : 10, borderBottomWidth: 2, borderBottomColor: tab === id ? theme.colors.accent : "transparent" }}
+          style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: touch ? 13 : 10, borderBottomWidth: 2, borderBottomColor: tab === id ? theme.colors.accent : "transparent" }}
         >
           <Text style={{ color: tab === id ? theme.colors.foreground : theme.colors.foregroundMuted, fontSize: 14, fontWeight: "500" }}>{label}</Text>
+          {id === "chat" && chatState ? <AgentDot theme={theme} asking={chatState === "asking"} /> : null}
         </Pressable>
       ))}
       {trailing ? <View style={{ marginLeft: "auto" }}>{trailing}</View> : null}
