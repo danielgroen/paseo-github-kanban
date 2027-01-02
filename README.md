@@ -36,7 +36,9 @@ Without a board, or when you pick **All issues, by kanban label**, every issue i
 
 Drag a card to another column to move it. On touch screens, long-press it first. You can also change the status in the card view. Moving a card changes its status or label, or closes or reopens the issue. You can manage the same board from GitHub, the `gh` CLI, or an agent. Columns keep a minimum width; when they don't fit, the board scrolls sideways, also while you drag. On a phone you see one column and the edge of the next: swipe to it, or tap its name above. You can drop a card on those names too.
 
-In the card view, setting the status to **Done** closes the issue as completed. **Archive**, under the three dots, hides the card. The chain at the top copies the link to the issue. An open issue is closed as "not planned". A done issue stays closed as completed and gets the `kanban:archived` label. Reopen the issue, or remove the label, on GitHub to bring it back.
+In the card view, setting the status to **Done** closes the issue as completed. **Archive**, under the three dots, hides the card. An open issue is closed as "not planned". A done issue stays closed as completed and gets the `kanban:archived` label. Reopen the issue, or remove the label, on GitHub to bring it back.
+
+The chain at the top copies the link to the issue.
 
 **Delete issue** removes the issue and its comments from GitHub for good, after asking you. A scheduled build for it is cancelled; chats, branches and pull requests stay. GitHub only lets admins of a repo do this, so elsewhere the option isn't there.
 
@@ -80,7 +82,7 @@ When a pull request will close the issue, a purple **Merge** button takes the pl
 
 On the board and in the list an icon shows the pull request: green when it's open, purple when it's merged, red when it can't be merged and gray for a draft. It is red for conflicts, a branch that is behind, or a required check or review that is missing. Hide it with **Pull request** under **View → Fields**.
 
-Escape closes the card, or the menu in front of it, and leaves a working agent alone. You can change the key in Paseo under **Settings → Shortcuts**. A message you didn't send is still there when you open the card again.
+Escape closes the card, or the menu in front of it, and leaves a working agent alone. While you edit it closes the card too, and asks first if you changed something. You can change the key in Paseo under **Settings → Shortcuts**. A message you didn't send is still there when you open the card again.
 
 ## Comments
 

@@ -97,8 +97,8 @@ export function CardDetail({
   // The title scrolls away with the description there; then the bar above has it.
   const titleEnd = useRef(0);
   const [pastTitle, setPastTitle] = useState(false);
-  // Asking whether an edit may be thrown away.
-  const [discarding, setDiscarding] = useState(false);
+  // Asking whether an edit may be thrown away, and what to do then.
+  const [discarding, setDiscarding] = useState<"cancel" | "close" | null>(null);
   const wide = width >= TWO_COLUMNS;
   const padding = compact ? 16 : 32;
   const done = card.column === "done";
@@ -166,14 +166,14 @@ export function CardDetail({
   const changed = !!draft && (draft.title.trim() !== draft.from.title || draft.body !== plainLines(draft.from.body));
   const stopEditing = () => {
     setDraft(null);
-    setDiscarding(false);
+    setDiscarding(null);
   };
-  // Leaving steps back one level: out of the editor first, then out of the issue.
-  const leave = () => {
-    if (!draft) onClose();
-    else if (changed) setDiscarding(true);
-    else stopEditing();
+  // Cancel goes back to the issue. Closing also leaves the issue.
+  const discard = (then: "cancel" | "close") => {
+    stopEditing();
+    if (then === "close") onClose();
   };
+  const leave = () => (changed ? setDiscarding("close") : discard("close"));
   useEscape(leave, !asking && !pullRequest.asking);
   const saveDraft = () => {
     if (!draft) return;
@@ -226,8 +226,8 @@ export function CardDetail({
         {discarding ? (
           <>
             <Text style={text}>Discard your changes?</Text>
-            <Button theme={theme} label="Discard" icon="Trash2" onPress={stopEditing} />
-            <Button theme={theme} label="Keep editing" primary onPress={() => setDiscarding(false)} />
+            <Button theme={theme} label="Discard" icon="Trash2" onPress={() => discard(discarding)} />
+            <Button theme={theme} label="Keep editing" primary onPress={() => setDiscarding(null)} />
           </>
         ) : (
           <>
@@ -239,7 +239,7 @@ export function CardDetail({
               disabled={saving || !changed || !draft.title.trim()}
               onPress={saveDraft}
             />
-            <Button theme={theme} label="Cancel" disabled={saving} onPress={leave} />
+            <Button theme={theme} label="Cancel" disabled={saving} onPress={() => (changed ? setDiscarding("cancel") : discard("cancel"))} />
           </>
         )}
       </View>
