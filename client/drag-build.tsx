@@ -22,14 +22,15 @@ export const hasOpenPull = (card: BoardCard) => !!card.pull && card.pull.state !
 // Dragging an issue to In progress says that work on it goes on, so that can start a builder
 // too, or wake the one that stopped. Asks the first time, or every time, as you like. Dragging
 // it away from a builder at work always asks.
-export function useDragBuild({ theme, boardId, prefs, updatePrefs, building, setStarting, move }: {
+export function useDragBuild({ theme, boardId, prefs, updatePrefs, building, whileStarting, move }: {
   theme: Theme;
   boardId: string | null;
   prefs: Prefs;
   updatePrefs(patch: Partial<Prefs>): void;
   // The builders at work, by the link of their issue.
   building: ReadonlyMap<string, readonly AgentRef[]>;
-  setStarting(change: (urls: readonly string[]) => readonly string[]): void;
+  // Shows the issue as starting until that is done.
+  whileStarting<T>(url: string, start: () => Promise<T>): Promise<T>;
   move(card: BoardCard, to: BoardColumn): void;
 }) {
   const paseo = usePaseo();
@@ -39,18 +40,12 @@ export function useDragBuild({ theme, boardId, prefs, updatePrefs, building, set
   const [asking, setAsking] = useState<Asking | null>(null);
 
   const start = async ({ card, to, build, goesOn }: Extract<Asking, { what: "start" }>, config: () => Promise<AgentConfig> | AgentConfig) => {
-    const arrived = () => setStarting((urls) => urls.filter((url) => url !== card.url));
-    setStarting((urls) => [...urls, card.url]);
     if (card.column !== "in-progress" || to.role !== "in-progress") move(card, to);
     try {
-      if (goesOn) await resumeBuild(card, build, await config());
-      else await startBuild(card, await config());
+      await whileStarting(card.url, async () => (goesOn ? resumeBuild(card, build, await config()) : startBuild(card, await config())));
       toast.show(goesOn ? `Went on with the build for ${cardRef(card)}.` : `Started the build for ${cardRef(card)}.`);
-      // By then Paseo knows the agent is at work.
-      setTimeout(arrived, 3_000);
       return true;
     } catch (error) {
-      arrived();
       toast.error(goesOn ? `Couldn't go on with the build for ${cardRef(card)}: ${errorMessage(error)}` : `Moved ${cardRef(card)}, but couldn't start the build: ${errorMessage(error)}`);
       return false;
     }
@@ -78,7 +73,8 @@ export function useDragBuild({ theme, boardId, prefs, updatePrefs, building, set
     asking: asking !== null,
     // You chose it from a menu, so this doesn't ask. Answers whether it started.
     async run(card: BoardCard, to: BoardColumn) {
-      return start(await planFor(card, to), () => savedAgent(paseo, card.project.projectRootPath, prefs));
+      // Finding its last build takes a moment too.
+      return start(await whileStarting(card.url, () => planFor(card, to)), () => savedAgent(paseo, card.project.projectRootPath, prefs));
     },
     // A card with a builder at work stays in progress until that stops, so this asks. Otherwise it just moves.
     moveAway(card: BoardCard, to: BoardColumn) {

@@ -58,6 +58,8 @@ export function CardDetail({
   onMove,
   onUpdate,
   onOpenLabels,
+  working,
+  whileStarting,
   onBuildStarted,
   onOpenAgent,
   onArchive,
@@ -83,6 +85,10 @@ export function CardDetail({
   // `onSaved` runs once GitHub has the change.
   onUpdate(patch: CardPatch, onSaved?: () => void): void;
   onOpenLabels(button: View | null): void;
+  // A builder is at work on it.
+  working: boolean;
+  // Shows the issue as starting until that is done.
+  whileStarting<T>(start: () => Promise<T>): Promise<T>;
   onBuildStarted(): void;
   onOpenAgent(agentId: string): void;
   onArchive(): void;
@@ -117,7 +123,7 @@ export function CardDetail({
   const { shown: chat, pick: pickChat } = useShownChat(chats);
   const { shown: build, pick: pickBuild } = useShownChat(builds);
   const menu = useMenu(rootRef);
-  const [picked, setPicked] = useState<Tab>("details");
+  const [picked, setPicked] = useState<Tab>(working && !draft ? "build" : "details");
   const exists: Record<Tab, boolean> = { details: true, chat: !done || chat !== null, build: build !== null };
   const tabs = TABS.filter(({ id }) => exists[id]);
   const tab = exists[picked] ? picked : "details";
@@ -160,6 +166,7 @@ export function CardDetail({
     writing: beingWritten,
     built: build === null ? null : stopped ? "Continue build" : "Go to build",
     small: !wide,
+    whileStarting,
     onShow: () => goToBuild(),
     onStarted: (agentId) => {
       pickBuild(agentId);
@@ -168,7 +175,7 @@ export function CardDetail({
     },
   });
   const pullRequest = usePullRequest({ theme, card, small: !wide, onMenu: (button) => menu.open("pull", button) });
-  const resume = useContinueBuild({ theme, card, boardId, rootRef, agentId: archivedBuild ? build : null, onStarted: (agentId) => {
+  const resume = useContinueBuild({ theme, card, boardId, rootRef, agentId: archivedBuild ? build : null, whileStarting, onStarted: (agentId) => {
     pickBuild(agentId);
     onBuildStarted();
   } });

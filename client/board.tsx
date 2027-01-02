@@ -10,6 +10,8 @@ import { boardColumns, columnForStatus, columnOf, mainColumn } from "../shared/c
 import { LABELS } from "../shared/projects";
 import { CardDetail, startEditing } from "./card-detail";
 import {
+  BuildBadge,
+  type BuildState,
   Button,
   ColumnHeading,
   ColumnMenuButton,
@@ -102,7 +104,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
   const queryClient = useQueryClient();
   const shows = (field: FieldId) => !hidden.includes(field);
 
-  const { projects, gitHubBoards, boardId, boards, building, starting, setStarting } = useBoardData({ prefs, ready: prefsReady }, { poll: true, focus: true });
+  const { projects, gitHubBoards, boardId, boards, building, starting, whileStarting, buildState } = useBoardData({ prefs, ready: prefsReady }, { poll: true, focus: true });
   const projectBoards = gitHubBoards.data?.boards ?? [];
   const boardUrl = projectBoards.find((b) => b.id === boardId)?.url;
   // Save the automatic choice, or a second project would send you back to labels.
@@ -123,7 +125,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
   const archive = useArchiveCard(boardId ?? null, (error) => toast.error(`Couldn't archive the card: ${errorMessage(error)}`));
   const update = useUpdateCard(boardId ?? null, (error) => toast.error(`Couldn't save the change: ${errorMessage(error)}`));
   const moveTo = (card: BoardCard, { role, status }: BoardColumn) => move.mutate({ card, column: role, status: status ?? undefined });
-  const dragBuild = useDragBuild({ theme, boardId: boardId ?? null, prefs, updatePrefs, building, setStarting, move: moveTo });
+  const dragBuild = useDragBuild({ theme, boardId: boardId ?? null, prefs, updatePrefs, building, whileStarting, move: moveTo });
   const drag = useCardDrag((card, id) => {
     const column = columns.find((c) => c.id === id)!;
     void dragBuild.drop(card, column, schedules.has(card.key) || (drafts.has(card.key) && !drafts.get(card.key)!.error));
@@ -341,6 +343,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
         hasMenu={(column) => columnMenu(column).length > 0}
         onColumnMenu={(column, button) => menu.open(COLUMN_MENU + column, button)}
         queue={queue.items}
+        buildState={buildState}
         drafts={drafts}
         onCreate={compact ? undefined : startCreating}
         shows={shows}
@@ -416,6 +419,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
                 onMenu={openIssueMenu}
                 onMenuButton={columnMenu(column).length > 0 ? (button) => menu.open(COLUMN_MENU + column.id, button) : undefined}
                 queue={queue.items}
+                buildState={buildState}
               />
             ))}
           </ScrollView>
@@ -780,6 +784,8 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
             if (!alone) setOpenCard(null);
             navigation?.openAgent({ agentId });
           }}
+          working={building.has(card.url)}
+          whileStarting={(start) => whileStarting(card.url, start)}
           onBuildStarted={() => {
             // Shown in progress already, but that ends with the builder. Its status stays.
             const inProgress = boardId && card.status !== null ? columnForStatus(card.status, prefs.columns[boardId]) === "in-progress" : (card.behind ?? card.column) === "in-progress";
@@ -847,6 +853,7 @@ function Column({
   onMenu,
   onMenuButton,
   queue,
+  buildState,
   onCreate,
   shows,
   quick,
@@ -870,6 +877,8 @@ function Column({
   onMenu(key: string, at: { x: number; y: number }): void;
   onMenuButton?(button: View | null): void;
   queue: ReadonlyMap<string, QueueItem>;
+  // Of an issue, by its link.
+  buildState(url: string): BuildState | undefined;
   // Shows a tile for a new issue below the cards.
   onCreate?(): void;
   shows(field: FieldId): boolean;
@@ -916,6 +925,7 @@ function Column({
                   schedule={schedules.get(card.key)}
                   draft={drafts.get(card.key)}
                   queued={queue.get(card.key)}
+                  build={buildState(card.url)}
                   shows={shows}
                   quick={quick}
                   recurring={recurring.has(card.key)}
@@ -944,6 +954,7 @@ function CardTile({
   schedule,
   draft,
   queued,
+  build,
   shows,
   quick,
   recurring,
@@ -959,6 +970,7 @@ function CardTile({
   schedule?: Schedule;
   draft?: DraftStatus;
   queued?: QueueItem;
+  build?: BuildState;
   shows(field: FieldId): boolean;
   quick?: QuickFilters;
   recurring?: boolean;
@@ -1009,6 +1021,7 @@ function CardTile({
           <View style={{ flex: 1 }} />
           {schedule ? <ScheduleBadge theme={theme} schedule={schedule} /> : null}
           {queued ? <QueueBadge theme={theme} item={queued} /> : null}
+          {build ? <BuildBadge theme={theme} state={build} /> : null}
           {/* As tall as the button, so the card doesn't move. */}
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, height: 22 }}>
             {showArchive ? (

@@ -1,7 +1,7 @@
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef } from "react";
 import { Icon } from "@getpaseo/plugin/client/react-native";
-import { Animated, Pressable, Text, View } from "react-native";
+import { Animated, Easing, Pressable, Text, View } from "react-native";
 import type { Card, ColumnId, DraftStatus, Schedule } from "../shared/board";
 import { taskProgress } from "../shared/tasks";
 import { isWeb } from "./web";
@@ -278,6 +278,32 @@ export function Skeleton({ theme, width, height }: { theme: Theme; width: `${num
     return () => pulse.stop();
   }, []);
   return <Animated.View style={{ width, height, borderRadius: 6, backgroundColor: theme.colors.surface2, opacity }} />;
+}
+
+// What the builder of an issue is up to. `asking`: it waits for your answer.
+export type BuildState = "starting" | "building" | "asking";
+
+export function BuildBadge({ theme, state }: { theme: Theme; state: BuildState }) {
+  const asking = state === "asking";
+  const color = asking ? theme.colors.statusWarning : state === "building" ? theme.colors.statusSuccess : theme.colors.foregroundMuted;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 }}>
+      {asking ? <Icon name="Hand" size={12} color={color} /> : <Spinning><Icon name="LoaderCircle" size={12} color={color} /></Spinning>}
+      <Text style={{ flexShrink: 1, color, fontSize: 12 }} numberOfLines={1}>
+        {asking ? "Needs you" : state === "building" ? "Building" : "Starting…"}
+      </Text>
+    </View>
+  );
+}
+
+function Spinning({ children }: { children: ReactNode }) {
+  const turn = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(Animated.timing(turn, { toValue: 1, duration: 1_200, easing: Easing.linear, useNativeDriver: !isWeb }));
+    loop.start();
+    return () => loop.stop();
+  }, []);
+  return <Animated.View style={{ transform: [{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] }) }] }}>{children}</Animated.View>;
 }
 
 export function DraftBadge({ theme, draft, long }: { theme: Theme; draft: DraftStatus; long?: boolean }) {
