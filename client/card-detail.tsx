@@ -168,7 +168,10 @@ export function CardDetail({
     },
   });
   const pullRequest = usePullRequest({ theme, card, small: !wide, onMenu: (button) => menu.open("pull", button) });
-  const resume = useContinueBuild({ theme, card, boardId, rootRef, agentId: archivedBuild ? build : null, pull: pullRequest.pull?.merged ? null : pullRequest.pull, onStarted: pickBuild });
+  const resume = useContinueBuild({ theme, card, boardId, rootRef, agentId: archivedBuild ? build : null, onStarted: (agentId) => {
+    pickBuild(agentId);
+    onBuildStarted();
+  } });
   const merged = pullRequest.state === "merged";
   const goToBuild = () => {
     setTab("build");
@@ -474,7 +477,8 @@ export function CardDetail({
         openMenu && menu.menu ? <Menu theme={theme} menu={menu.menu} {...openMenu} onClose={menu.close} /> : (composer.menu ?? builder.menu ?? resume.menu)
       }
     >
-      {[...chats, ...builds].map(({ id, live }) => (live ? <TurnWatcher key={id} card={card} chat={live} /> : null))}
+      {chats.map(({ id, live }) => (live ? <TurnWatcher key={id} card={card} chat={live} /> : null))}
+      {builds.map(({ id, live }) => (live ? <TurnWatcher key={id} card={card} chat={live} onWork={done ? undefined : onBuildStarted} /> : null))}
       {pullRequest.confirm}
       {typing ? null : (
         <HeaderRow theme={theme} padding={padding} end={wide ? SIDEBAR_PADDING : padding}>

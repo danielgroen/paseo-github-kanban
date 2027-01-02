@@ -14,7 +14,7 @@ import type { Prefs } from "./use-prefs";
 
 const DRAG_BUILD: { value: Prefs["dragBuild"]; label: string }[] = [
   { value: "ask", label: "Ask me" },
-  { value: "always", label: "Start the build, with the agent I used last" },
+  { value: "always", label: "Start or continue the build, with the agent I used last" },
   { value: "never", label: "Only move it" },
 ];
 

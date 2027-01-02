@@ -6,7 +6,7 @@ import { Pressable, type ScrollView as Scroller, Text, View } from "react-native
 import { type BoardColumn, type CardPatch, type DraftStatus, type QueueItem, type Schedule } from "../shared/board";
 import { compareCards, type FilterId, matches, NO_FILTERS, SORTS, type SortId } from "../shared/filters";
 import { type FieldId, fieldsFor, toggleHidden } from "../shared/fields";
-import { boardColumns, columnOf, mainColumn } from "../shared/columns";
+import { boardColumns, columnForStatus, columnOf, mainColumn } from "../shared/columns";
 import { LABELS } from "../shared/projects";
 import { CardDetail, startEditing } from "./card-detail";
 import {
@@ -99,7 +99,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
   const queryClient = useQueryClient();
   const shows = (field: FieldId) => !hidden.includes(field);
 
-  const { projects, gitHubBoards, boardId, boards } = useBoardData({ prefs, ready: prefsReady }, { poll: true, focus: true });
+  const { projects, gitHubBoards, boardId, boards, building, setStarting } = useBoardData({ prefs, ready: prefsReady }, { poll: true, focus: true });
   const projectBoards = gitHubBoards.data?.boards ?? [];
   const boardUrl = projectBoards.find((b) => b.id === boardId)?.url;
   // Save the automatic choice, or a second project would send you back to labels.
@@ -119,11 +119,10 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
   const archive = useArchiveCard(boardId ?? null, (error) => toast.error(`Couldn't archive the card: ${errorMessage(error)}`));
   const update = useUpdateCard(boardId ?? null, (error) => toast.error(`Couldn't save the change: ${errorMessage(error)}`));
   const moveTo = (card: BoardCard, { role, status }: BoardColumn) => move.mutate({ card, column: role, status: status ?? undefined });
-  const dragBuild = useDragBuild({ theme, boardId: boardId ?? null, prefs, updatePrefs, move: moveTo });
+  const dragBuild = useDragBuild({ theme, boardId: boardId ?? null, prefs, updatePrefs, building, setStarting, move: moveTo });
   const drag = useCardDrag((card, id) => {
     const column = columns.find((c) => c.id === id)!;
-    if (card.column === "todo" && column.role === "in-progress") void dragBuild.drop(card, column, schedules.has(card.key) || (drafts.has(card.key) && !drafts.get(card.key)!.error));
-    else moveTo(card, column);
+    void dragBuild.drop(card, column, schedules.has(card.key) || (drafts.has(card.key) && !drafts.get(card.key)!.error));
   }, placeOf);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const queue = useQueue((error) => toast.error(`Couldn't change the queue: ${errorMessage(error)}`));
@@ -680,7 +679,6 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
         <PlanEditor key={planOpen} theme={theme} compact={layout.compact} plan={shownPlan} targets={boards.repos} boardId={boardId ?? null} onClose={close} />
       ) : null}
 
-      {dragBuild.dialog}
       {runningAll ? (
         <RunAll
           theme={theme}
@@ -689,7 +687,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
           filtered={filterCount > 0}
           boardId={boardId ?? null}
           queue={queue}
-          skip={(card) => schedules.has(card.key) || (drafts.has(card.key) && !drafts.get(card.key)!.error)}
+          skip={(card) => (card.pull && card.pull.state !== "merged") || schedules.has(card.key) || (drafts.has(card.key) && !drafts.get(card.key)!.error)}
           onClose={() => setRunningAll(null)}
         />
       ) : null}
@@ -746,7 +744,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
           saving={update.isPending}
           onClose={close}
           columns={columns}
-          onMove={(column) => moveTo(card, column)}
+          onMove={(column) => dragBuild.moveAway(card, column)}
           onUpdate={updateCard}
           onOpenLabels={(button) => menu.open("card-labels", button)}
           boardId={boardId ?? null}
@@ -755,7 +753,11 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
             if (!alone) setOpenCard(null);
             navigation?.openAgent({ agentId });
           }}
-          onBuildStarted={() => card.column !== "in-progress" && move.mutate({ card, column: "in-progress" })}
+          onBuildStarted={() => {
+            // Shown in progress already, but that ends with the builder. Its status stays.
+            const inProgress = boardId && card.status !== null ? columnForStatus(card.status, prefs.columns[boardId]) === "in-progress" : (card.behind ?? card.column) === "in-progress";
+            if (!inProgress) move.mutate({ card, column: "in-progress" });
+          }}
           onArchive={() => {
             close();
             archiveCard(card);
@@ -767,9 +769,11 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
             setFollowKey(card.key);
             setCreating(true);
           }}
-          asking={!!deleting}
+          asking={!!deleting || dragBuild.asking}
         />
       ) : null}
+      {/* Also over an issue that is open. */}
+      {dragBuild.dialog}
 
       {menu.menu && openMenu ? <Menu theme={theme} menu={menu.menu} {...openMenu} key={menu.menu.id} onClose={menu.close} /> : null}
 

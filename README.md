@@ -36,7 +36,7 @@ For other columns, open **Board settings** under the three dots at the top. Choo
 
 Without a board, or when you pick **All issues, by kanban label**, every issue is shown and the labels `kanban:in-progress` and `kanban:in-review` decide the column.
 
-Drag a card to another column to move it. On touch screens, long-press it first. You can also change the status in the card view. Moving a card changes its status or label, or closes or reopens the issue. Dragging an issue from To do to In progress asks whether to start the build too. It remembers your answer unless you untick that, and **Board settings** has the same choice. An issue that already has a build, or a start of its own planned, just moves. You can manage the same board from GitHub, the `gh` CLI, or an agent. Columns keep a minimum width; when they don't fit, the board scrolls sideways, also while you drag. On a phone you see one column and the edge of the next: swipe to it, or tap its name above. You can drop a card on those names too.
+Drag a card to another column to move it. On touch screens, long-press it first. You can also change the status in the card view. Moving a card changes its status or label, or closes or reopens the issue. Dragging an issue from To do or In review to In progress asks whether to start the build too, or to go on with the one that stopped. It remembers your answer unless you untick that, and **Board settings** has the same choice. An issue with a start of its own planned just moves. While an agent builds an issue, the card is in progress. Moving it to another column then asks whether to stop the agent; its chat and work stay, so **Continue build** can go on later. You can manage the same board from GitHub, the `gh` CLI, or an agent. Columns keep a minimum width; when they don't fit, the board scrolls sideways, also while you drag. On a phone you see one column and the edge of the next: swipe to it, or tap its name above. You can drop a card on those names too.
 
 In the card view, setting the status to **Done** closes the issue as completed. **Archive**, under the three dots, hides the card. An open issue is closed as "not planned". A done issue stays closed as completed and gets the `kanban:archived` label. Reopen the issue, or remove the label, on GitHub to bring it back.
 
@@ -164,7 +164,7 @@ After the daemon restarts, a due start waits until the board loads or any agent 
 - The board shows up to 500 open issues and the 30 most recently closed ones.
 - Dragging moves a card between columns but not within one, because GitHub issues have no manual order.
 - Priority and type only show for projects that have them on GitHub.
-- While a card has an open pull request, it stays in **In review**. Dragging it to another column won't stick until the pull request is merged or closed.
+- A card with an open pull request is in **In review**, or in **In progress** while an agent builds it. Dragging it to another column won't stick until the pull request is merged or closed. A draft doesn't count: that card follows its status.
 
 ## Development
 
