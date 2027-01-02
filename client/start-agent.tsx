@@ -420,13 +420,14 @@ export function useChatField({
 }
 
 // Under an archived build: goes on with it.
-export function useContinueBuild({ theme, card, boardId, rootRef, agentId, onStarted }: {
+export function useContinueBuild({ theme, card, boardId, rootRef, agentId, whileStarting, onStarted }: {
   theme: Theme;
   card: BoardCard;
   boardId: string | null;
   rootRef: RefObject<View | null>;
   // The archived chat, or null when there is nothing to go on with.
   agentId: string | null;
+  whileStarting<T>(start: () => Promise<T>): Promise<T>;
   onStarted(agentId: string): void;
 }): { field: ReactNode; menu: ReactNode; typed: boolean; focus(): void } {
   const toast = useToast();
@@ -439,7 +440,7 @@ export function useContinueBuild({ theme, card, boardId, rootRef, agentId, onSta
   const [focused, setFocused] = useState(0);
   useEffect(() => void (focused && fieldRef.current?.focus()), [focused]);
   const go = useMutation({
-    mutationFn: ({ agentId, config }: { agentId: string; config: AgentConfig }) => resumeBuild(card, agentId, config, message.trim()),
+    mutationFn: ({ agentId, config }: { agentId: string; config: AgentConfig }) => whileStarting(() => resumeBuild(card, agentId, config, message.trim())),
     onSuccess: (id) => {
       picker.remember();
       setMessage("");
@@ -490,6 +491,7 @@ export function useBuild({
   writing,
   built,
   small,
+  whileStarting,
   onStarted,
   onShow,
 }: {
@@ -503,6 +505,7 @@ export function useBuild({
   built: string | null;
   // Beside the tabs, with the options below them. A build has a tab there, so nothing leads to it.
   small: boolean;
+  whileStarting<T>(start: () => Promise<T>): Promise<T>;
   onStarted(agentId: string): void;
   onShow(): void;
 }): { button: ReactNode; options: ReactNode; menu: ReactNode; typed: boolean; open: boolean; openOptions(): void } {
@@ -525,7 +528,7 @@ export function useBuild({
   const later = presets.find((p) => p.at === when);
 
   const start = useMutation({
-    mutationFn: (config: AgentConfig) => startBuild(card, config, promptFor),
+    mutationFn: (config: AgentConfig) => whileStarting(() => startBuild(card, config, promptFor)),
     onSuccess: (agentId) => {
       picker.remember();
       if (scheduled) schedules.cancel.mutate(scheduled);

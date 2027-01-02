@@ -142,6 +142,8 @@ Press **Start build**, the green button next to the issue (beside the tabs on a 
 
 It uses the agent you started last. The arrow beside the button has the options: the agent, its thinking level, the time, something to add, and the **Standard text** that goes along. Once there is a build, the button goes to it (**Go to build**, or **Continue build** when the builder isn't working), and the options let you start another. On a narrow screen the **Build** tab takes its place, and **Start another build** is under the three dots. The tab also shows chats on the branch of a pull request that closes the issue.
 
+On the board and in the list the issue then says **Starting…**, and **Building** for as long as the agent works. **Needs you** means it waits for your permission or an answer. An issue with an agent at work opens at its **Build** tab.
+
 The first message tells the agent to tick off the issue's tasks as it finishes them, and to say in the pull request what is still open. It has a tool for that which changes nothing else in the issue, if it accepts tools from Paseo plugins; otherwise it uses `gh`.
 
 That message also tells it to open a pull request that includes `Closes #N`. The card then moves on its own:
